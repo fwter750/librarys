@@ -1,10 +1,9 @@
 --[[ Pepsi's UI Library - MODIFICADO
 	Modificacoes:
 	- resolveid: https, Discord CDN, GIF, video, Google imgurl
-	- UI maior (640x680)
-	- Designer "Wallpaper & Config": URL + SaveManager estilo Linoria
-	  (Create/Save, Load, Refresh, Autoload, Delete)
-	- Profiles nativos Pepsi mantidos (Theme / Workspace)
+	- UI 860x720, tabs na LATERAL ESQUERDA
+	- 3 colunas de groupbox: Side = "Left" | "Middle" | "Right"
+	- Designer "Wallpaper & Config" + SaveManager estilo Linoria
 ]]
 
 --[[ Pepsi's UI Library
@@ -35,7 +34,7 @@ Library v0.36 [
             CreateSection: Function (
                 (table) Options [
                     (string | nil) Name = "Section Name"
-                    (string | nil) Side = "Left" or "Right"
+                    (string | nil) Side = "Left" or "Middle" or "Right"
                 ]
             ) -> Section [
                 AddLabel: Function (
@@ -2241,7 +2240,7 @@ function library:CreateWindow(options, ...)
 	main.BorderColor3 = library.colors.outerBorder
 	colored[1 + #colored] = {main, "BorderColor3", "outerBorder"}
 	main.Position = UDim2.fromScale(0.5, 0.5)
-	main.Size = UDim2.fromOffset(640, 680)
+	main.Size = UDim2.fromOffset(860, 720)
 	makeDraggable(main, main)
 	mainBorder.Name = "mainBorder"
 	mainBorder.Parent = main
@@ -2276,8 +2275,8 @@ function library:CreateWindow(options, ...)
 	innerMainHolder.Parent = innerMain
 	innerMainHolder.BackgroundColor3 = Color3.new(1, 1, 1)
 	innerMainHolder.BackgroundTransparency = 1
-	innerMainHolder.Position = UDim2:fromOffset(25)
-	innerMainHolder.Size = UDim2.new(1, 0, 1, -25)
+	innerMainHolder.Position = UDim2.fromOffset(118, 4)
+	innerMainHolder.Size = UDim2.new(1, -122, 1, -8)
 	innerBackdrop.Name = "innerBackdrop"
 	innerBackdrop.Parent = innerMainHolder
 	innerBackdrop.BackgroundColor3 = Color3.new(1, 1, 1)
@@ -2295,19 +2294,22 @@ function library:CreateWindow(options, ...)
 	colored[1 + #colored] = {tabsHolder, "BackgroundColor3", "topGradient"}
 	tabsHolder.BorderSizePixel = 0
 	tabsHolder.Position = UDim2.fromOffset(1, 1)
-	tabsHolder.Size = UDim2.new(1, -2, 0, 23)
+	tabsHolder.Size = UDim2.new(0, 112, 1, -2)
 	tabsHolder.Image = "rbxassetid://2454009026"
 	tabsHolder.ImageColor3 = library.colors.bottomGradient
 	colored[1 + #colored] = {tabsHolder, "ImageColor3", "bottomGradient"}
 	tabHolderList.Name = "tabHolderList"
 	tabHolderList.Parent = tabsHolder
-	tabHolderList.FillDirection = Enum.FillDirection.Horizontal
+	tabHolderList.FillDirection = Enum.FillDirection.Vertical
+	tabHolderList.HorizontalAlignment = Enum.HorizontalAlignment.Center
 	tabHolderList.SortOrder = Enum.SortOrder.LayoutOrder
-	tabHolderList.VerticalAlignment = Enum.VerticalAlignment.Center
-	tabHolderList.Padding = UDim:new(3)
+	tabHolderList.VerticalAlignment = Enum.VerticalAlignment.Top
+	tabHolderList.Padding = UDim:new(4)
 	tabHolderPadding.Name = "tabHolderPadding"
 	tabHolderPadding.Parent = tabsHolder
-	tabHolderPadding.PaddingLeft = UDim:new(7)
+	tabHolderPadding.PaddingTop = UDim:new(8)
+	tabHolderPadding.PaddingLeft = UDim:new(4)
+	tabHolderPadding.PaddingRight = UDim:new(4)
 	headline.Name = "headline"
 	headline.Parent = tabsHolder
 	headline.BackgroundColor3 = Color3.new(1, 1, 1)
@@ -2321,13 +2323,18 @@ function library:CreateWindow(options, ...)
 	headline.TextStrokeColor3 = library.colors.outerBorder
 	colored[1 + #colored] = {headline, "TextStrokeColor3", "outerBorder"}
 	headline.TextStrokeTransparency = 0.75
-	headline.Size = UDim2:new(textToSize(headline).X + 4, 1)
+	headline.Size = UDim2.new(1, -4, 0, 18)
+	headline.TextWrapped = true
+	headline.TextXAlignment = Enum.TextXAlignment.Center
+	headline.TextSize = 12
 	splitter.Name = "splitter"
 	splitter.Parent = tabsHolder
 	splitter.BackgroundColor3 = Color3.new(1, 1, 1)
 	splitter.BackgroundTransparency = 1
 	splitter.LayoutOrder = 2
-	splitter.Size = UDim2:new(6, 1)
+	splitter.Size = UDim2.new(1, -8, 0, 10)
+	splitter.Text = "—"
+	splitter.TextXAlignment = Enum.TextXAlignment.Center
 	splitter.Font = Enum.Font.Code
 	splitter.Text = "|"
 	splitter.TextColor3 = library.colors.tabText
@@ -2383,9 +2390,13 @@ function library:CreateWindow(options, ...)
 	function windowFunctions:MoveTabSlider(tabObject)
 		spawn(function()
 			tabSlider.Visible = true
+			-- indicador vertical na borda direita da tab (sidebar)
 			tweenService:Create(tabSlider, TweenInfo.new(0.35, library.configuration.easingStyle, library.configuration.easingDirection), {
-				Size = UDim2.fromOffset(tabObject.AbsoluteSize.X, 1),
-				Position = UDim2.fromOffset(tabObject.AbsolutePosition.X, tabObject.AbsolutePosition.Y + tabObject.AbsoluteSize.Y) - UDim2.fromOffset(main.AbsolutePosition.X, main.AbsolutePosition.Y)
+				Size = UDim2.fromOffset(3, math.max(tabObject.AbsoluteSize.Y, 18)),
+				Position = UDim2.fromOffset(
+					tabObject.AbsolutePosition.X + tabObject.AbsoluteSize.X - main.AbsolutePosition.X - 2,
+					tabObject.AbsolutePosition.Y - main.AbsolutePosition.Y
+				)
 			}):Play()
 		end)
 	end
@@ -2418,7 +2429,7 @@ function library:CreateWindow(options, ...)
 		if image then
 			newTab.Image = image
 			newTab.ImageColor3 = options.ImageColor or options.Color or Color3.new(1, 1, 1)
-			newTab.Size = UDim2:new(tabsHolder.AbsoluteSize.Y, 1)
+			newTab.Size = UDim2.new(1, 0, 0, 32)
 		else
 			colored_newTab_TextColor3 = {newTab, "TextColor3", "tabText"}
 			colored[1 + #colored] = colored_newTab_TextColor3
@@ -2430,10 +2441,11 @@ function library:CreateWindow(options, ...)
 			else
 				newTab.TextColor3 = library.colors.tabText
 			end
-			newTab.TextSize = 14
+			newTab.TextSize = 13
 			newTab.TextStrokeColor3 = Color3.fromRGB(42, 42, 42)
 			newTab.TextStrokeTransparency = 0.75
-			newTab.Size = UDim2:new(textToSize(newTab).X + 4, 1)
+			newTab.TextXAlignment = Enum.TextXAlignment.Center
+			newTab.Size = UDim2.new(1, 0, 0, 28)
 		end
 		local function goto()
 			if not library.colorpicker and not submenuOpen and (windowFunctions.selected.button ~= newTab) and newTab.Parent and newTabHolder.Parent then
@@ -2478,8 +2490,8 @@ function library:CreateWindow(options, ...)
 		end
 		library.signals[1 + #library.signals] = newTab.MouseButton1Click:Connect(goto)
 		if windowFunctions.tabCount == 1 then
-			tabSlider.Size = UDim2.fromOffset(newTab.AbsoluteSize.X, 1)
-			tabSlider.Position = UDim2.fromOffset(newTab.AbsolutePosition.X, newTab.AbsolutePosition.Y + newTab.AbsoluteSize.Y) - UDim2.fromOffset(main.AbsolutePosition.X, main.AbsolutePosition.Y)
+			tabSlider.Size = UDim2.fromOffset(3, math.max(newTab.AbsoluteSize.Y, 18))
+			tabSlider.Position = UDim2.fromOffset(newTab.AbsolutePosition.X + newTab.AbsoluteSize.X - main.AbsolutePosition.X - 2, newTab.AbsolutePosition.Y - main.AbsolutePosition.Y)
 			tabSlider.Visible = true
 			windowFunctions.selected.holder = newTabHolder
 			windowFunctions.selected.button = newTab
@@ -2490,37 +2502,65 @@ function library:CreateWindow(options, ...)
 		newTabHolder.BackgroundTransparency = 1
 		newTabHolder.Size = UDim2.fromScale(1, 1)
 		newTabHolder.Visible = windowFunctions.tabCount == 1
+		local middle = Instance_new("ScrollingFrame")
+		local middleList = Instance_new("UIListLayout")
+		local middlePadding = Instance_new("UIPadding")
 		left.Name = "left"
 		left.Parent = newTabHolder
 		left.BackgroundColor3 = Color3.new(1, 1, 1)
 		left.BackgroundTransparency = 1
-		left.Size = UDim2.fromScale(0.5, 1)
+		left.Size = UDim2.new(0.333, -4, 1, 0)
 		left.CanvasSize = UDim2.new()
-		left.ScrollBarThickness = 0
+		left.ScrollBarThickness = 2
+		left.BorderSizePixel = 0
 		leftList.Name = "leftList"
 		leftList.Parent = left
 		leftList.HorizontalAlignment = Enum.HorizontalAlignment.Center
 		leftList.SortOrder = Enum.SortOrder.LayoutOrder
-		leftList.Padding = UDim:new(14)
+		leftList.Padding = UDim:new(10)
 		leftPadding.Name = "leftPadding"
 		leftPadding.Parent = left
-		leftPadding.PaddingTop = UDim:new(12)
+		leftPadding.PaddingTop = UDim:new(10)
+		leftPadding.PaddingLeft = UDim:new(6)
+		leftPadding.PaddingRight = UDim:new(4)
+		middle.Name = "middle"
+		middle.Parent = newTabHolder
+		middle.BackgroundColor3 = Color3.new(1, 1, 1)
+		middle.BackgroundTransparency = 1
+		middle.Size = UDim2.new(0.333, -4, 1, 0)
+		middle.Position = UDim2.new(0.333, 2, 0, 0)
+		middle.CanvasSize = UDim2.new()
+		middle.ScrollBarThickness = 2
+		middle.BorderSizePixel = 0
+		middleList.Name = "middleList"
+		middleList.Parent = middle
+		middleList.HorizontalAlignment = Enum.HorizontalAlignment.Center
+		middleList.SortOrder = Enum.SortOrder.LayoutOrder
+		middleList.Padding = UDim:new(10)
+		middlePadding.Name = "middlePadding"
+		middlePadding.Parent = middle
+		middlePadding.PaddingTop = UDim:new(10)
+		middlePadding.PaddingLeft = UDim:new(4)
+		middlePadding.PaddingRight = UDim:new(4)
 		right.Name = "right"
 		right.Parent = newTabHolder
 		right.BackgroundColor3 = Color3.new(1, 1, 1)
 		right.BackgroundTransparency = 1
-		right.Size = UDim2.fromScale(0.5, 1)
+		right.Size = UDim2.new(0.333, -4, 1, 0)
 		right.CanvasSize = UDim2.new()
-		right.ScrollBarThickness = 0
-		right.Position = UDim2.new(0.5)
+		right.ScrollBarThickness = 2
+		right.BorderSizePixel = 0
+		right.Position = UDim2.new(0.666, 2, 0, 0)
 		rightList.Name = "rightList"
 		rightList.Parent = right
 		rightList.HorizontalAlignment = Enum.HorizontalAlignment.Center
 		rightList.SortOrder = Enum.SortOrder.LayoutOrder
-		rightList.Padding = UDim:new(14)
+		rightList.Padding = UDim:new(10)
 		rightPadding.Name = "rightPadding"
 		rightPadding.Parent = right
-		rightPadding.PaddingTop = UDim:new(12)
+		rightPadding.PaddingTop = UDim:new(10)
+		rightPadding.PaddingLeft = UDim:new(4)
+		rightPadding.PaddingRight = UDim:new(6)
 		local tabFunctions = {
 			Flags = {},
 			Remove = function()
@@ -2555,12 +2595,21 @@ function library:CreateWindow(options, ...)
 			colorpickerconflicts[1 + #colorpickerconflicts] = outsideBorderHider
 			colorpickerconflicts[1 + #colorpickerconflicts] = sectionHeadline
 			newSection.Name = removeSpaces((sectionName and sectionName:lower() or "???") .. "Section")
-			newSection.Parent = (holderSide and (((holderSide:lower() == "left") and left) or right)) or left
+			do
+				local sideKey = (holderSide and tostring(holderSide):lower()) or "left"
+				if sideKey == "right" or sideKey == "r" then
+					newSection.Parent = right
+				elseif sideKey == "middle" or sideKey == "center" or sideKey == "mid" or sideKey == "m" then
+					newSection.Parent = middle
+				else
+					newSection.Parent = left
+				end
+			end
 			newSection.BackgroundColor3 = library.colors.sectionBackground
 			colored[1 + #colored] = {newSection, "BackgroundColor3", "sectionBackground"}
 			newSection.BorderColor3 = library.colors.outerBorder
 			colored[1 + #colored] = {newSection, "BorderColor3", "outerBorder"}
-			newSection.Size = UDim2.new(1, -20)
+			newSection.Size = UDim2.new(1, -8)
 			newSection.Visible = false
 			newSectionBorder.Name = "newSectionBorder"
 			newSectionBorder.Parent = newSection
