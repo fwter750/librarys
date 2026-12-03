@@ -1,9 +1,10 @@
 --[[ Pepsi's UI Library - MODIFICADO
 	Modificacoes:
-	- resolveid aceita links externos (https:// e Google Images imgurl=)
-	- download + cache em ./Pepsi Lib/Themes/HttpAssetsCache + getcustomasset
-	- Designer Background: campo "Image Asset / URL"
-	- Save/Load de configs e temas: nativo via Designer > Profiles (estilo Linoria)
+	- resolveid: https, Discord CDN, GIF, video, Google imgurl
+	- UI maior (640x680)
+	- Designer "Wallpaper & Config": URL + SaveManager estilo Linoria
+	  (Create/Save, Load, Refresh, Autoload, Delete)
+	- Profiles nativos Pepsi mantidos (Theme / Workspace)
 ]]
 
 --[[ Pepsi's UI Library
@@ -597,6 +598,80 @@ do
 end
 local resolvercache = {}
 library.resolvercache = resolvercache
+local httpMediaMeta = {} -- url -> { asset = string, kind = "image"|"gif"|"video" }
+
+local function ensurePepsiFolders()
+	if not isfolder("./Pepsi Lib") then makefolder("./Pepsi Lib") end
+	if not isfolder("./Pepsi Lib/Themes") then makefolder("./Pepsi Lib/Themes") end
+	if not isfolder("./Pepsi Lib/Themes/HttpAssetsCache") then makefolder("./Pepsi Lib/Themes/HttpAssetsCache") end
+end
+
+local function guessExt(url, body, contentType)
+	contentType = (contentType or ""):lower()
+	url = (url or ""):lower()
+	if contentType:find("gif") or url:find("%.gif") then return "gif", "gif" end
+	if contentType:find("png") or url:find("%.png") then return "png", "image" end
+	if contentType:find("webp") or url:find("%.webp") then return "webp", "image" end
+	if contentType:find("jpeg") or contentType:find("jpg") or url:find("%.jpe?g") then return "jpg", "image" end
+	if contentType:find("mp4") or url:find("%.mp4") then return "mp4", "video" end
+	if contentType:find("webm") or url:find("%.webm") then return "webm", "video" end
+	if contentType:find("video") then return "mp4", "video" end
+	-- magic bytes
+	if type(body) == "string" and #body >= 12 then
+		local b1,b2,b3,b4 = body:byte(1,4)
+		if b1 == 0x47 and b2 == 0x49 and b3 == 0x46 then return "gif", "gif" end -- GIF
+		if b1 == 0x89 and b2 == 0x50 and b3 == 0x4E and b4 == 0x47 then return "png", "image" end -- PNG
+		if b1 == 0xFF and b2 == 0xD8 then return "jpg", "image" end -- JPEG
+		if body:sub(1,4) == "RIFF" and body:sub(9,12) == "WEBP" then return "webp", "image" end
+		if body:sub(5,8) == "ftyp" then return "mp4", "video" end
+	end
+	return "png", "image"
+end
+
+local function httpGetBody(url)
+	local headers = {
+		["User-Agent"] = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
+		["Accept"] = "image/avif,image/webp,image/apng,image/*,video/*,*/*;q=0.8",
+		["Accept-Language"] = "en-US,en;q=0.9",
+	}
+	local req = (syn and syn.request) or (http and http.request) or (fluxus and fluxus.request) or request
+	local body, status, contentType = nil, nil, nil
+	if req then
+		local res = req({
+			Url = url,
+			Method = "GET",
+			Headers = headers,
+		})
+		if res then
+			status = res.StatusCode or res.Status
+			body = res.Body or res.body
+			local h = res.Headers or res.headers or {}
+			contentType = h["Content-Type"] or h["content-type"] or h["Content-type"]
+		end
+	end
+	if (not body or #body < 16) and game.HttpGet then
+		local ok, res = pcall(function()
+			return game:HttpGet(url)
+		end)
+		if ok and res and #res >= 16 then
+			body = res
+			status = 200
+		end
+	end
+	return body, status, contentType
+end
+
+local function mirrorDiscord(url)
+	local alts = { url }
+	if url:find("cdn%.discordapp%.com") then
+		table.insert(alts, (url:gsub("cdn%.discordapp%.com", "media.discordapp.net")))
+	elseif url:find("media%.discordapp%.net") then
+		table.insert(alts, (url:gsub("media%.discordapp%.net", "cdn.discordapp.com")))
+	end
+	-- discord attachment sem query as vezes quebra; tenta original primeiro
+	return alts
+end
+
 local function resolveHttpImage(url)
 	if type(url) ~= "string" or url == "" then
 		return nil
@@ -619,49 +694,92 @@ local function resolveHttpImage(url)
 	if resolvercache[url] then
 		return resolvercache[url]
 	end
-	local ok, asset = pcall(function()
-		local req = (syn and syn.request) or (http and http.request) or request
-		local body = nil
-		if req then
-			local res = req({ Url = url, Method = "GET" })
-			if res and (res.StatusCode == 200 or res.StatusCode == 0) and res.Body then
-				body = res.Body
+	if httpMediaMeta[url] and httpMediaMeta[url].asset then
+		return httpMediaMeta[url].asset
+	end
+
+	local ok, asset, kind = pcall(function()
+		ensurePepsiFolders()
+		local lastErr = "download failed"
+		local tried = mirrorDiscord(url)
+		for _, tryUrl in ipairs(tried) do
+			local body, status, contentType = httpGetBody(tryUrl)
+			if body and #body >= 16 and (status == nil or status == 200 or status == 0) then
+				local ext, mediaKind = guessExt(tryUrl, body, contentType)
+				-- hash estável
+				local sum = 0
+				for i = 1, math.min(64, #body) do
+					sum = (sum + body:byte(i)) % 1000003
+				end
+				local fname = string.format("http_%d_%d.%s", #body, sum, ext)
+				local fpath = "./Pepsi Lib/Themes/HttpAssetsCache/" .. fname
+				if not isfile(fpath) then
+					writefile(fpath, body)
+				end
+				local custom = nil
+				if getcustomasset then
+					custom = getcustomasset(fpath)
+				elseif getsynasset then
+					custom = getsynasset(fpath)
+				else
+					error("executor sem getcustomasset")
+				end
+				if custom then
+					return custom, mediaKind
+				end
+				lastErr = "getcustomasset nil"
+			else
+				lastErr = "status=" .. tostring(status) .. " len=" .. tostring(body and #body or 0)
 			end
 		end
-		if not body then
-			body = game:HttpGet(url)
-		end
-		if not body or #body < 32 then
-			error("empty body")
-		end
-		if not isfolder("./Pepsi Lib") then
-			makefolder("./Pepsi Lib")
-		end
-		if not isfolder("./Pepsi Lib/Themes") then
-			makefolder("./Pepsi Lib/Themes")
-		end
-		if not isfolder("./Pepsi Lib/Themes/HttpAssetsCache") then
-			makefolder("./Pepsi Lib/Themes/HttpAssetsCache")
-		end
-		local hash = tostring(#body) .. "_" .. tostring(string.byte(body, 1, 8) or 0)
-		local path = "./Pepsi Lib/Themes/HttpAssetsCache/" .. hash .. ".dat"
-		if not isfile(path) then
-			writefile(path, body)
-		end
-		if getcustomasset then
-			return getcustomasset(path)
-		elseif getsynasset then
-			return getsynasset(path)
-		end
-		error("no getcustomasset")
+		error(lastErr)
 	end)
+
 	if ok and asset then
 		resolvercache[url] = asset
+		httpMediaMeta[url] = { asset = asset, kind = kind or "image" }
+		library._lastHttpMedia = httpMediaMeta[url]
 		return asset
 	end
-	warn("[Pepsi UI] Falha ao carregar imagem HTTP:", asset)
+	warn("[Pepsi UI] Falha ao carregar midia HTTP:", asset)
 	return nil
 end
+
+-- Aplica imagem/gif/video no Backdrop (VideoFrame para video)
+local function applyHttpBackdrop(resolvedAsset, sourceUrl)
+	local bg = library.Backdrop
+	if not bg then return end
+	local parent = bg.Parent
+	if parent then
+		local old = parent:FindFirstChild("PepsiHttpVideo")
+		if old then pcall(function() old:Destroy() end) end
+	end
+	local meta = (sourceUrl and httpMediaMeta[sourceUrl]) or library._lastHttpMedia
+	local kind = meta and meta.kind or "image"
+	if kind == "video" and parent then
+		bg.Image = ""
+		local vf = Instance.new("VideoFrame")
+		vf.Name = "PepsiHttpVideo"
+		vf.BackgroundTransparency = 1
+		vf.Size = UDim2.fromScale(1, 1)
+		vf.Position = UDim2.fromScale(0, 0)
+		vf.ZIndex = (bg.ZIndex or 0)
+		vf.Looped = true
+		vf.Volume = 0
+		vf.Visible = bg.Visible
+		pcall(function()
+			vf.Video = resolvedAsset
+		end)
+		vf.Parent = parent
+		pcall(function()
+			vf:Play()
+		end)
+	else
+		bg.Image = resolvedAsset or ""
+	end
+end
+library.subs.ApplyHttpBackdrop = applyHttpBackdrop
+library.subs.ResolveHttpImage = resolveHttpImage
 
 local function resolveid(image, flag)
 	if image then
@@ -879,7 +997,7 @@ do
 			pcall(function()
 				if library.Backdrop then
 					library.Backdrop.Visible = library_flags["__Designer.Background.UseBackgroundImage"] and true
-					library.Backdrop.Image = resolveid(library_flags["__Designer.Background.ImageAssetID"], "__Designer.Background.ImageAssetID") or ""
+					do local _src = library_flags["__Designer.Background.ImageAssetID"]; local _r = resolveid(_src, "__Designer.Background.ImageAssetID") or ""; if type(_src) == "string" and (string.match(_src, "^https?://") or string.match(_src, "[?&]imgurl=")) then applyHttpBackdrop(_r, _src) else library.Backdrop.Image = _r end end
 					library.Backdrop.ImageColor3 = library_flags["__Designer.Background.ImageColor"] or Color3.new(1, 1, 1)
 					library.Backdrop.ImageTransparency = (library_flags["__Designer.Background.ImageTransparency"] or 95) / 100
 				end
@@ -1965,7 +2083,7 @@ do
 			Close.Position = UDim2.new(1, -6, 0.5, 0)
 			Close.ScaleType = Enum.ScaleType.Fit
 			Close.Size = UDim2.new(0, 10, 0, 10)
-			Notification.Size = UDim2.new(0, 64 + textToSize(Text).X, 0, 32)
+			Notification.Size = UDim2.new(0, 64 + textToSize(Text).X, 0, 36)
 			Notification.Parent = Popups
 			Notification.LayoutOrder = #Notification.Parent:GetChildren() * ((Inverse and 1) or -1)
 			if Popups.Parent then
@@ -2123,7 +2241,7 @@ function library:CreateWindow(options, ...)
 	main.BorderColor3 = library.colors.outerBorder
 	colored[1 + #colored] = {main, "BorderColor3", "outerBorder"}
 	main.Position = UDim2.fromScale(0.5, 0.5)
-	main.Size = UDim2.fromOffset(500, 545)
+	main.Size = UDim2.fromOffset(640, 680)
 	makeDraggable(main, main)
 	mainBorder.Name = "mainBorder"
 	mainBorder.Parent = main
@@ -2169,7 +2287,7 @@ function library:CreateWindow(options, ...)
 	innerBackdrop.Visible = library_flags["__Designer.Background.UseBackgroundImage"] and true
 	innerBackdrop.ImageColor3 = library_flags["__Designer.Background.ImageColor"] or Color3.new(1, 1, 1)
 	innerBackdrop.ImageTransparency = (library_flags["__Designer.Background.ImageTransparency"] or 95) / 100
-	innerBackdrop.Image = resolveid(library_flags["__Designer.Background.ImageAssetID"], "__Designer.Background.ImageAssetID") or ""
+	do local _src = library_flags["__Designer.Background.ImageAssetID"]; local _r = resolveid(_src, "__Designer.Background.ImageAssetID") or ""; innerBackdrop.Image = _r; if type(_src) == "string" and (string.match(_src, "^https?://") or string.match(_src, "[?&]imgurl=")) then task.defer(function() applyHttpBackdrop(_r, _src) end) end end
 	library.Backdrop = innerBackdrop
 	tabsHolder.Name = "tabsHolder"
 	tabsHolder.Parent = innerMain
@@ -7396,7 +7514,7 @@ function library:CreateWindow(options, ...)
 			Name = "Colors"
 		})
 		local backgroundsection = designer:CreateSection({
-			Name = "Background",
+			Name = "Wallpaper & Config",
 			Side = "right"
 		})
 		local detailssection = designer:CreateSection({
@@ -7437,9 +7555,190 @@ function library:CreateWindow(options, ...)
 			Workspace = library.WorkspaceName or "Unnamed Workspace",
 			Desginer = true
 		}
+
+		-- ===== Linoria-style SaveManager (adaptado pra Pepsi flags) =====
+		local HttpService = game:GetService("HttpService")
+		local SaveManager = {
+			Folder = (library.WorkspaceName or "PepsiLib") .. "/configs",
+			Ignore = {
+				["__Designer.Background.ImageAssetID"] = false, -- salvar URL do wallpaper
+			},
+		}
+		library.SaveManager = SaveManager
+
+		local function smEnsureFolders()
+			local folder = SaveManager.Folder
+			if not isfolder(folder) then
+				pcall(makefolder, folder)
+			end
+			if not isfolder(folder .. "/settings") then
+				pcall(makefolder, folder .. "/settings")
+			end
+		end
+
+		function SaveManager:SetFolder(folder)
+			self.Folder = folder
+			smEnsureFolders()
+		end
+
+		function SaveManager:SetIgnoreIndexes(list)
+			for _, key in next, list do
+				self.Ignore[key] = true
+			end
+		end
+
+		function SaveManager:RefreshConfigList()
+			smEnsureFolders()
+			local out = {}
+			local ok, files = pcall(listfiles, self.Folder .. "/settings")
+			if ok and files then
+				for _, file in next, files do
+					if type(file) == "string" and file:sub(-5) == ".json" then
+						local name = file:gsub("\\", "/"):match("([^/]+)%.json$")
+						if name then
+							out[#out + 1] = name
+						end
+					end
+				end
+			end
+			table.sort(out)
+			return out
+		end
+
+		local function encodeValue(v)
+			local t = typeof(v)
+			if t == "Color3" then
+				return { __type = "Color3", R = v.R, G = v.G, B = v.B }
+			elseif t == "EnumItem" then
+				return { __type = "EnumItem", EnumType = tostring(v.EnumType), Name = v.Name }
+			elseif type(v) == "table" then
+				local copy = {}
+				for k, val in next, v do
+					copy[tostring(k)] = encodeValue(val)
+				end
+				return copy
+			end
+			return v
+		end
+
+		local function decodeValue(v)
+			if type(v) ~= "table" then
+				return v
+			end
+			if v.__type == "Color3" then
+				return Color3.new(v.R or 0, v.G or 0, v.B or 0)
+			elseif v.__type == "EnumItem" then
+				local ok, enum = pcall(function()
+					return Enum[v.EnumType][v.Name]
+				end)
+				if ok then return enum end
+				return v
+			end
+			local copy = {}
+			for k, val in next, v do
+				copy[k] = decodeValue(val)
+			end
+			return copy
+		end
+
+		function SaveManager:Save(name)
+			if not name or name == "" then
+				return false, "no config name"
+			end
+			smEnsureFolders()
+			local data = { objects = {}, wallpaper = nil }
+			for idx, val in next, library_flags do
+				if self.Ignore[idx] then
+				elseif type(idx) == "string" and idx:sub(1, 11) == "__Designer." and idx ~= "__Designer.Background.ImageAssetID"
+					and idx ~= "__Designer.Background.ImageTransparency"
+					and idx ~= "__Designer.Background.UseBackgroundImage"
+					and idx ~= "__Designer.Background.ImageColor" then
+					-- pula cores internas do designer (opcional: pode salvar tema separado)
+				else
+					data.objects[#data.objects + 1] = { idx = idx, value = encodeValue(val) }
+				end
+			end
+			local wp = library_flags["__Designer.Background.ImageAssetID"]
+			if type(wp) == "string" then
+				data.wallpaper = wp
+			end
+			local ok, encoded = pcall(HttpService.JSONEncode, HttpService, data)
+			if not ok then return false, "encode failed" end
+			writefile(self.Folder .. "/settings/" .. name .. ".json", encoded)
+			return true
+		end
+
+		function SaveManager:Load(name)
+			if not name or name == "" then
+				return false, "no config selected"
+			end
+			local file = self.Folder .. "/settings/" .. name .. ".json"
+			if not isfile(file) then return false, "invalid file" end
+			local ok, decoded = pcall(HttpService.JSONDecode, HttpService, readfile(file))
+			if not ok or type(decoded) ~= "table" then return false, "decode failed" end
+			for _, opt in next, decoded.objects or {} do
+				local idx, val = opt.idx, decodeValue(opt.value)
+				if idx and elements[idx] and elements[idx].Set then
+					pcall(function() elements[idx]:Set(val) end)
+				elseif idx then
+					library_flags[idx] = val
+				end
+			end
+			if decoded.wallpaper and type(decoded.wallpaper) == "string" and #decoded.wallpaper > 0 then
+				library_flags["__Designer.Background.ImageAssetID"] = decoded.wallpaper
+				local el = elements["__Designer.Background.ImageAssetID"]
+				if el and el.Set then pcall(function() el:Set(decoded.wallpaper) end) end
+				pcall(function()
+					local r = resolveid(decoded.wallpaper, "__Designer.Background.ImageAssetID")
+					if applyHttpBackdrop then applyHttpBackdrop(r, decoded.wallpaper) end
+				end)
+			end
+			pcall(updatecolorsnotween)
+			return true
+		end
+
+		function SaveManager:Delete(name)
+			if not name or name == "" then return false end
+			local file = self.Folder .. "/settings/" .. name .. ".json"
+			if isfile(file) then
+				pcall(delfile, file)
+				return true
+			end
+			return false
+		end
+
+		function SaveManager:SetAutoload(name)
+			smEnsureFolders()
+			writefile(self.Folder .. "/autoload.txt", tostring(name or ""))
+		end
+
+		function SaveManager:LoadAutoloadConfig()
+			local f = self.Folder .. "/autoload.txt"
+			if isfile(f) then
+				local name = readfile(f)
+				if name and #name > 0 then
+					return self:Load(name)
+				end
+			end
+		end
+
+		smEnsureFolders()
+		task.defer(function()
+			pcall(function() SaveManager:LoadAutoloadConfig() end)
+		end)
+
+		local function refreshConfigDropdown()
+			local list = SaveManager:RefreshConfigList()
+			local dd = elements["SaveManager_ConfigList"]
+			if dd and dd.UpdateList then
+				pcall(function() dd:UpdateList(list) end)
+			end
+			return list
+		end
+
 		local daaata = {{"AddTextbox", "__Designer.Textbox.ImageAssetID", backgroundsection, {
 			Name = "Image Asset / URL",
-			Placeholder = "rbxassetid://... ou https://imagem.png",
+			Placeholder = "https://... gif/png/jpg/mp4 (Discord OK)",
 			Flag = "__Designer.Background.ImageAssetID",
 			Value = "rbxassetid://4427304036",
 			Callback = updatecolorsnotween
@@ -7463,7 +7762,63 @@ function library:CreateWindow(options, ...)
 			Flag = "__Designer.Background.UseBackgroundImage",
 			Value = true,
 			Callback = updatecolorsnotween
-		}}, {"AddPersistence", "__Designer.Persistence.ThemeFile", filessection, {
+		}}, {"AddTextbox", "__Designer.Textbox.SaveManager_ConfigName", backgroundsection, {
+			Name = "Config Name",
+			Flag = "SaveManager_ConfigName",
+			Placeholder = "minha_config",
+			Value = "",
+		}}, {"AddDropdown", "__Designer.Dropdown.SaveManager_ConfigList", backgroundsection, {
+			Name = "Config List",
+			Flag = "SaveManager_ConfigList",
+			List = SaveManager:RefreshConfigList(),
+			Value = nil,
+			BlankValue = "Select config",
+		}}, {"AddButton", "__Designer.Button.SaveManager_Actions", backgroundsection, {{
+			Name = "Create / Save Config",
+			Callback = function()
+				local name = library_flags["SaveManager_ConfigName"]
+				if (not name or name == "") then
+					name = library_flags["SaveManager_ConfigList"]
+				end
+				local ok, err = SaveManager:Save(name)
+				if ok then
+					refreshConfigDropdown()
+					pcall(function() library:Notify("Config saved: " .. tostring(name), 3) end)
+				else
+					warn("[SaveManager]", err)
+				end
+			end
+		}, {
+			Name = "Load Config",
+			Callback = function()
+				local name = library_flags["SaveManager_ConfigList"] or library_flags["SaveManager_ConfigName"]
+				local ok, err = SaveManager:Load(name)
+				if ok then
+					pcall(function() library:Notify("Config loaded: " .. tostring(name), 3) end)
+				else
+					warn("[SaveManager]", err)
+				end
+			end
+		}}}, {"AddButton", "__Designer.Button.SaveManager_Actions2", backgroundsection, {{
+			Name = "Refresh List",
+			Callback = function()
+				refreshConfigDropdown()
+			end
+		}, {
+			Name = "Set Autoload",
+			Callback = function()
+				local name = library_flags["SaveManager_ConfigList"] or library_flags["SaveManager_ConfigName"]
+				SaveManager:SetAutoload(name)
+				pcall(function() library:Notify("Autoload: " .. tostring(name), 3) end)
+			end
+		}, {
+			Name = "Delete Config",
+			Callback = function()
+				local name = library_flags["SaveManager_ConfigList"]
+				SaveManager:Delete(name)
+				refreshConfigDropdown()
+			end
+		}}}, {"AddPersistence", "__Designer.Persistence.ThemeFile", filessection, {
 			Name = "Theme Profile",
 			Flag = "__Designer.Files.ThemeFile",
 			Workspace = "Pepsi Lib Themes",
@@ -7588,7 +7943,7 @@ function library:CreateWindow(options, ...)
 			end
 		end
 		if library.Backdrop then
-			library.Backdrop.Image = resolveid(library_flags["__Designer.Background.ImageAssetID"], "__Designer.Background.ImageAssetID") or ""
+			do local _src = library_flags["__Designer.Background.ImageAssetID"]; local _r = resolveid(_src, "__Designer.Background.ImageAssetID") or ""; if type(_src) == "string" and (string.match(_src, "^https?://") or string.match(_src, "[?&]imgurl=")) then applyHttpBackdrop(_r, _src) else library.Backdrop.Image = _r end end
 			library.Backdrop.Visible = library_flags["__Designer.Background.UseBackgroundImage"] and true
 			library.Backdrop.ImageTransparency = (library_flags["__Designer.Background.ImageTransparency"] or 95) / 100
 			library.Backdrop.ImageColor3 = library_flags["__Designer.Background.ImageColor"] or Color3.new(1, 1, 1)
@@ -7702,7 +8057,7 @@ function library:CreateWindow(options, ...)
 			pcall(function()
 				if library.Backdrop then
 					library.Backdrop.Visible = library_flags["__Designer.Background.UseBackgroundImage"] and true
-					library.Backdrop.Image = resolveid(library_flags["__Designer.Background.ImageAssetID"], "__Designer.Background.ImageAssetID") or ""
+					do local _src = library_flags["__Designer.Background.ImageAssetID"]; local _r = resolveid(_src, "__Designer.Background.ImageAssetID") or ""; if type(_src) == "string" and (string.match(_src, "^https?://") or string.match(_src, "[?&]imgurl=")) then applyHttpBackdrop(_r, _src) else library.Backdrop.Image = _r end end
 					library.Backdrop.ImageColor3 = library_flags["__Designer.Background.ImageColor"] or Color3.new(1, 1, 1)
 					library.Backdrop.ImageTransparency = (library_flags["__Designer.Background.ImageTransparency"] or 95) / 100
 				end
