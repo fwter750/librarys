@@ -1903,18 +1903,42 @@ do --// UI Source
             end
 
             local function Columns(Parent, Left, Right)
-                local Frame = New("Frame", { Parent = Parent, BackgroundTransparency = 1, Size = UDim2.new(1,0,1,0), Visible = false })
-                New("UIListLayout", { Parent = Frame.Instance, FillDirection = Enum.FillDirection.Horizontal, HorizontalFlex = Enum.UIFlexAlignment.Fill, SortOrder = Enum.SortOrder.LayoutOrder })
-                local function Column(PL, PR)
-                    local Col = New("ScrollingFrame", { Parent = Frame.Instance, Active = true, AutomaticCanvasSize = Enum.AutomaticSize.Y, ScrollBarThickness = 0,
-                        BackgroundTransparency = 1, Size = UDim2.new(1,0,1,0), CanvasSize = UDim2.new(0,0,0,0) })
-                    local Pad = New("UIPadding", { Parent = Col.Instance, PaddingTop = UDim.new(0,3), PaddingBottom = UDim.new(0,6), PaddingLeft = UDim.new(0,PL), PaddingRight = UDim.new(0,PR) })
+                -- Uma única rolagem cobre a faixa Both e as duas colunas, em sequência.
+                local Frame = New("ScrollingFrame", { Parent = Parent, BackgroundTransparency = 1,
+                    Size = UDim2.new(1,0,1,0), Visible = false, Active = true,
+                    ScrollingEnabled = true, ScrollingDirection = Enum.ScrollingDirection.Y,
+                    AutomaticCanvasSize = Enum.AutomaticSize.Y, CanvasSize = UDim2.new(0,0,0,0),
+                    ScrollBarThickness = 0, ScrollBarImageTransparency = 1,
+                    ScrollBarImageColor3 = Library.Theme["Accent"], ClipsDescendants = true })
+                local Content = New("Frame", { Parent = Frame.Instance, BackgroundTransparency = 1,
+                    Size = UDim2.new(1,0,0,0), AutomaticSize = Enum.AutomaticSize.Y })
+                New("UIListLayout", { Parent = Content.Instance, FillDirection = Enum.FillDirection.Vertical,
+                    Padding = UDim.new(0,0), SortOrder = Enum.SortOrder.LayoutOrder })
+
+                -- Sections Both ocupam a largura das duas colunas e fluem acima delas.
+                local Wide = New("Frame", { Parent = Content.Instance, Position = UDim2.new(0,Left,0,0),
+                    Size = UDim2.new(1,-(Left + Right),0,0), AutomaticSize = Enum.AutomaticSize.Y,
+                    BackgroundTransparency = 1, LayoutOrder = 1 })
+                New("UIListLayout", { Parent = Wide.Instance, FillDirection = Enum.FillDirection.Vertical,
+                    Padding = UDim.new(0,0), SortOrder = Enum.SortOrder.LayoutOrder })
+                New("UIPadding", { Parent = Wide.Instance, PaddingTop = UDim.new(0,6) })
+
+                local Row = New("Frame", { Parent = Content.Instance, Size = UDim2.new(1,0,0,0),
+                    AutomaticSize = Enum.AutomaticSize.Y, BackgroundTransparency = 1, LayoutOrder = 2 })
+                New("UIListLayout", { Parent = Row.Instance, FillDirection = Enum.FillDirection.Horizontal,
+                    Padding = UDim.new(0,6), SortOrder = Enum.SortOrder.LayoutOrder })
+
+                local function Column(PL, PR, LayoutOrder)
+                    local Col = New("Frame", { Parent = Row.Instance, Size = UDim2.new(0.5,-3,0,0),
+                        AutomaticSize = Enum.AutomaticSize.Y, BackgroundTransparency = 1, LayoutOrder = LayoutOrder })
+                    New("UIPadding", { Parent = Col.Instance, PaddingTop = UDim.new(0,6), PaddingBottom = UDim.new(0,6),
+                        PaddingLeft = UDim.new(0,PL), PaddingRight = UDim.new(0,PR) })
                     New("UIListLayout", { Parent = Col.Instance, SortOrder = Enum.SortOrder.LayoutOrder })
-                    return Col, Pad
+                    return Col
                 end
-                local L, LP = Column(Left, 3)
-                local R, RP = Column(3, Right)
-                return Frame, L, R
+                local L = Column(Left, 3, 1)
+                local R = Column(3, Right, 2)
+                return Frame, L, R, Wide
             end
 
             Library.Page = function(Self, Params)
@@ -1933,9 +1957,9 @@ do --// UI Source
                     Items["SubContainer"] = New("Frame", { Parent = Page.Window.Items["Pages"].Instance, Size = UDim2.new(1,0,0,0), BackgroundTransparency = 1,
                         AutomaticSize = Enum.AutomaticSize.Y, Visible = false })
                     New("UIListLayout", { Parent = Items["SubContainer"].Instance, SortOrder = Enum.SortOrder.LayoutOrder })
-                    local Frame, Left, Right = Columns(Library.Holder.Instance, 8, 8)
-                    Items["Page"], Items["LeftColumn"], Items["RightColumn"] = Frame, Left, Right
-                    Page.ColumnsData[1], Page.ColumnsData[2] = Left, Right
+                    local Frame, Left, Right, Wide = Columns(Library.Holder.Instance, 8, 8)
+                    Items["Page"], Items["LeftColumn"], Items["RightColumn"], Items["WideSections"] = Frame, Left, Right, Wide
+                    Page.ColumnsData[1], Page.ColumnsData[2], Page.ColumnsData.Wide = Left, Right, Wide
                     Page.Items = Items
                 end
                 local function SetTabText(Object, Key)
@@ -2068,54 +2092,13 @@ do --// UI Source
                         }):AddToTheme({TextColor3='Inactive Text'})
                         Library:Create("UIStroke", {Name="\0", Parent=SItems["Text"].Instance})
 
-                        -- Conteúdo desta subpágina (substitui LeftColumn/RightColumn da Page pai)
-                        SItems["Page"] = Library:Create("Frame", {
-                            Name="\0", Parent=Library.Holder.Instance,
-                            BackgroundTransparency=1, Size=UDim2.new(1,0,1,0),
-                            Visible=false, BorderSizePixel=0
-                        })
-                        Library:Create("UIListLayout", {
-                            Name="\0", Parent=SItems["Page"].Instance,
-                            FillDirection=Enum.FillDirection.Horizontal,
-                            HorizontalFlex=Enum.UIFlexAlignment.Fill,
-                            Padding=UDim.new(0,0), SortOrder=Enum.SortOrder.LayoutOrder
-                        })
-
-                        SItems["LeftColumn"] = Library:Create("ScrollingFrame", {
-                            Name="\0", Parent=SItems["Page"].Instance,
-                            ScrollBarImageColor3=Color3.fromRGB(0,0,0), Active=true,
-                            AutomaticCanvasSize=Enum.AutomaticSize.Y, ScrollBarThickness=0,
-                            BackgroundTransparency=1, Size=UDim2.new(1,0,1,0),
-                            BorderSizePixel=0, CanvasSize=UDim2.new(0,0,0,0)
-                        })
-                        Library:Create("UIPadding", {
-                            Name="\0", Parent=SItems["LeftColumn"].Instance,
-                            PaddingTop=UDim.new(0,0), PaddingBottom=UDim.new(0,6),
-                            PaddingRight=UDim.new(0,4), PaddingLeft=UDim.new(0,6)
-                        })
-                        Library:Create("UIListLayout", {
-                            Name="\0", Parent=SItems["LeftColumn"].Instance,
-                            Padding=UDim.new(0,0), SortOrder=Enum.SortOrder.LayoutOrder
-                        })
-
-                        SItems["RightColumn"] = Library:Create("ScrollingFrame", {
-                            Name="\0", Parent=SItems["Page"].Instance,
-                            ScrollBarImageColor3=Color3.fromRGB(0,0,0), Active=true,
-                            AutomaticCanvasSize=Enum.AutomaticSize.Y, ScrollBarThickness=0,
-                            BackgroundTransparency=1, Size=UDim2.new(1,0,1,0),
-                            BorderSizePixel=0, CanvasSize=UDim2.new(0,0,0,0)
-                        })
-                        Library:Create("UIPadding", {
-                            Name="\0", Parent=SItems["RightColumn"].Instance,
-                            PaddingTop=UDim.new(0,0), PaddingBottom=UDim.new(0,6),
-                            PaddingRight=UDim.new(0,6), PaddingLeft=UDim.new(0,4)
-                        })
-                        Library:Create("UIListLayout", {
-                            Name="\0", Parent=SItems["RightColumn"].Instance,
-                            Padding=UDim.new(0,0), SortOrder=Enum.SortOrder.LayoutOrder
-                        })
-
-                        Sub.ColumnsData = { SItems["LeftColumn"], SItems["RightColumn"] }
+                        -- Conteúdo da subpágina: reutiliza o mesmo layout de duas colunas + faixa compartilhada.
+                        local SubFrame, SubLeft, SubRight, SubWide = Columns(Library.Holder.Instance, 6, 6)
+                        SItems["Page"] = SubFrame
+                        SItems["LeftColumn"] = SubLeft
+                        SItems["RightColumn"] = SubRight
+                        SItems["WideSections"] = SubWide
+                        Sub.ColumnsData = { [1] = SubLeft, [2] = SubRight, Wide = SubWide }
                         Sub.Items = SItems
                     end
 
@@ -2206,11 +2189,17 @@ do --// UI Source
             -- ======================== SECTION (MODIFICADO — borda com label no topo) ========================
             Library.Section = function(Self, Params)
                 Params = Params or { }
-                local Section = { Name = Params.Name or Params.name or "Section", Side = Params.Side or Params.side or 1, Window = Self.Window,
+                local RequestedSide = Params.Side or Params.side or 1
+                local SideText = type(RequestedSide) == "string" and string.lower(RequestedSide) or ""
+                local IsWide = SideText == "both"
+                local Side = IsWide and "Both" or (tonumber(RequestedSide) or 1)
+                local Section = { Name = Params.Name or Params.name or "Section", Side = Side, Window = Self.Window,
                     Page = Self.Page or Self, ContentOffsetY = Params.ContentOffsetY or 15, Items = { } }
+                local ColumnsData = Self.ColumnsData or (Self.Page and Self.Page.ColumnsData)
                 local ColumnData
-                if Self.ColumnsData then ColumnData = Self.ColumnsData[Section.Side]
-                else ColumnData = Self.Page and Self.Page.ColumnsData and Self.Page.ColumnsData[Section.Side] end
+                if ColumnsData then
+                    ColumnData = IsWide and (ColumnsData.Wide or ColumnsData[3]) or ColumnsData[Side]
+                end
                 local Items = { } do
                     Items["Section"] = New("Frame", { Parent = ColumnData and ColumnData.Instance or Library.Holder.Instance, Size = UDim2.new(1,0,0,0),
                         AutomaticSize = Enum.AutomaticSize.Y, BackgroundTransparency = 1 })
@@ -2226,10 +2215,12 @@ do --// UI Source
                     for Index, Line in { Items["AccentLineLeft"], Items["AccentLineRight"] } do
                         New("UIGradient", { Parent = Line.Instance, Color = AccentSequence(), Transparency = Fades[Index] }):AddToTheme({ Color = AccentSequence })
                     end
-                    Items["TitleFrame"] = New("Frame", { Parent = Items["Section"].Instance, AnchorPoint = Vector2.new(0.5,0), Position = UDim2.new(0.5,0,0,0),
-                        Size = UDim2.new(0,0,0,5), AutomaticSize = Enum.AutomaticSize.X, BackgroundTransparency = 1 })
-                    New("UIPadding", { Parent = Items["TitleFrame"].Instance, PaddingLeft = UDim.new(0,5), PaddingRight = UDim.new(0,5) })
-                    Items["Text"] = Text({ Parent = Items["TitleFrame"].Instance, Text = tostring(Section.Name), Size = UDim2.new(0,0,1,0), AutomaticSize = Enum.AutomaticSize.X,
+                    Items["TitleFrame"] = New("Frame", { Parent = Items["Section"].Instance, AnchorPoint = Vector2.new(0.5,0), Position = UDim2.new(0.5,0,0,-6),
+                        Size = UDim2.new(1,0,0,14), BackgroundTransparency = 1 })
+                    Items["Text"] = Text({ Parent = Items["TitleFrame"].Instance, Text = tostring(Section.Name),
+                        AnchorPoint = Vector2.new(0.5,0.5), Position = UDim2.new(0.5,0,0.5,0),
+                        Size = UDim2.new(0,0,1,0), AutomaticSize = Enum.AutomaticSize.X,
+                        TextSize = IsWide and math.max(9, Library.FontSize - 1) or Library.FontSize,
                         TextXAlignment = Enum.TextXAlignment.Center, TextYAlignment = Enum.TextYAlignment.Center, ZIndex = 2 })
                     local function UpdateLines()
                         local Width = Items["Section"].Instance.AbsoluteSize.X
@@ -2248,10 +2239,35 @@ do --// UI Source
                     task.defer(UpdateLines)
                     Items["Content"] = New("Frame", { Parent = Items["Border"].Instance, BackgroundTransparency = 1, Position = UDim2.new(0,4,0,Section.ContentOffsetY),
                         Size = UDim2.new(1,-8,0,0), AutomaticSize = Enum.AutomaticSize.Y })
-                    New("UIListLayout", { Parent = Items["Content"].Instance, Padding = UDim.new(0, Params.Padding or Library.ElementPadding), SortOrder = Enum.SortOrder.LayoutOrder })
+                    if IsWide then
+                        -- Os controles da section Both fluem alternadamente em duas colunas lado a lado.
+                        New("UIListLayout", { Parent = Items["Content"].Instance, FillDirection = Enum.FillDirection.Horizontal,
+                            Padding = UDim.new(0,8), SortOrder = Enum.SortOrder.LayoutOrder })
+                        local ContentColumns = {}
+                        for Index = 1, 2 do
+                            -- Cada coluna usa metade do Content menos metade do espaço central.
+                            local Column = New("Frame", { Parent = Items["Content"].Instance, Size = UDim2.new(0.5,-4,0,0),
+                                AutomaticSize = Enum.AutomaticSize.Y, BackgroundTransparency = 1, LayoutOrder = Index })
+                            New("UIListLayout", { Parent = Column.Instance, Padding = UDim.new(0, Params.Padding or Library.ElementPadding),
+                                SortOrder = Enum.SortOrder.LayoutOrder })
+                            ContentColumns[Index] = Column
+                        end
+                        Items["ContentColumns"] = ContentColumns
+                    else
+                        New("UIListLayout", { Parent = Items["Content"].Instance, Padding = UDim.new(0, Params.Padding or Library.ElementPadding),
+                            SortOrder = Enum.SortOrder.LayoutOrder })
+                    end
                     New("UIPadding", { Parent = Items["Border"].Instance, PaddingBottom = UDim.new(0,4) })
                     New("UIPadding", { Parent = Items["Section"].Instance, PaddingBottom = UDim.new(0,9) })
                     Section.Items = Items
+                    Section._ContentColumnUseCount = {0, 0}
+                    function Section:GetContentParent()
+                        if not IsWide then return self.Items["Content"] end
+                        local Counts = self._ContentColumnUseCount
+                        local Index = Counts[1] <= Counts[2] and 1 or 2
+                        Counts[Index] = Counts[Index] + 1
+                        return self.Items["ContentColumns"][Index]
+                    end
                 end
                 return setmetatable(Section, Library)
             end
@@ -2402,7 +2418,7 @@ do --// UI Source
                     DependsOn=Params.DependsOn or Params.Dependency or Params.dependency,
                     Dependents={ },
                 }
-                local Parent = Params.Parent or Toggle.Section.Items["Content"]
+                local Parent = Params.Parent or (Toggle.Section.GetContentParent and Toggle.Section:GetContentParent()) or Toggle.Section.Items["Content"]
                 local Items = { } do
                     Items["Toggle"] = New("TextButton", { Parent = Parent.Instance, Size = UDim2.new(1,0,0,19) })
                     -- medido: caixa de 13px = 9 de fill + anel de 1px + contorno preto de 1px por fora
@@ -2532,7 +2548,7 @@ do --// UI Source
                     Callback=Params.Callback or Params.callback or function() end,
                     Window=Self.Window, Page=Self.Page, Section=Self, Items={ }
                 }
-                local Parent = Params.Parent or Button.Section.Items["Content"]
+                local Parent = Params.Parent or (Button.Section.GetContentParent and Button.Section:GetContentParent()) or Button.Section.Items["Content"]
                 local Items = { } do
                     Items["Button"] = New("Frame", { Parent = Parent.Instance, Size = UDim2.new(1,0,0,20), BackgroundTransparency = 1 })
                     Items["RealButton"] = New("TextButton", { Parent = Items["Button"].Instance, Position = UDim2.new(0,2,0,1), Size = UDim2.new(1,-4,0,18),
@@ -2577,7 +2593,7 @@ do --// UI Source
                     Window=Self.Window, Page=Self.Page, Section=Self,
                     Value=0, Sliding=false, Items={ }
                 }
-                local Parent = Params.Parent or Slider.Section.Items["Content"]
+                local Parent = Params.Parent or (Slider.Section.GetContentParent and Slider.Section:GetContentParent()) or Slider.Section.Items["Content"]
                 local Items = { } do
                     Items["Slider"] = New("Frame", { Parent = Parent.Instance, BackgroundTransparency = 1, Size = UDim2.new(1,0,0,25) })
                     -- medido: fill de 6px (+ anel 1px + preto 1px); nome e valor na linha de cima, em Inactive Text
@@ -2648,7 +2664,7 @@ do --// UI Source
                     Window=Self.Window, Page=Self.Page, Section=Self,
                     Value={ }, Options={ }, IsOpen=false, Items={ }
                 }
-                local Parent = Params.Parent or Dropdown.Section.Items["Content"]
+                local Parent = Params.Parent or (Dropdown.Section.GetContentParent and Dropdown.Section:GetContentParent()) or Dropdown.Section.Items["Content"]
                 local Items = { } do
                     Items["Dropdown"] = Library:Create("Frame", {
                         Name="\0", Parent=Parent.Instance, BackgroundTransparency=1,
@@ -2893,7 +2909,7 @@ do --// UI Source
                     Name=Params.Name or Params.name or "Label",
                     Window=Self.Window, Page=Self.Page, Section=Self, Items={ }
                 }
-                local Parent = Params.Parent or Label.Section.Items["Content"]
+                local Parent = Params.Parent or (Label.Section.GetContentParent and Label.Section:GetContentParent()) or Label.Section.Items["Content"]
                 local Items = { } do
                     Items["Label"] = Library:Create("Frame", {
                         Name="\0", Parent=Parent.Instance, BackgroundTransparency=1,
@@ -2959,7 +2975,7 @@ do --// UI Source
                     Numeric=Params.Numeric or Params.numeric or false,
                     Window=Self.Window, Page=Self.Page, Section=Self, Value="", Items={ },
                 }
-                local Parent = Params.Parent or Textbox.Section.Items["Content"]
+                local Parent = Params.Parent or (Textbox.Section.GetContentParent and Textbox.Section:GetContentParent()) or Textbox.Section.Items["Content"]
                 local Items = { } do
                     Items["Textbox"] = Library:Create("Frame", {
                         Name="\0", Parent=Parent.Instance, BackgroundTransparency=1,
@@ -3022,7 +3038,7 @@ do --// UI Source
                     Value = nil, Callback = Params.Callback or Params.callback or function() end,
                     Window = Self.Window, Page = Self.Page, Section = Self, Options = { }, Items = { }
                 }
-                local Parent = Params.Parent or Listbox.Section.Items["Content"]
+                local Parent = Params.Parent or (Listbox.Section.GetContentParent and Listbox.Section:GetContentParent()) or Listbox.Section.Items["Content"]
                 local Items = { } do
                     Items["Listbox"] = New("Frame", {
                         Parent = Parent.Instance, BackgroundTransparency = 1,
