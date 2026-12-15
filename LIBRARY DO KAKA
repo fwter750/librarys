@@ -1061,7 +1061,7 @@ do --// UI Source
             Library.CreateKeybind = function(Self, Data)
                 local Keybind = {
                     Flag=Data.Flag, IsOpen=false, Key="", Mode="", Value="",
-                    Toggled=false, Picking=false, Items={ }
+                    Toggled=false, SyncEnabled=true, Picking=false, Items={ }
                 }
                 local Items = { } do
                     Items["KeyButton"] = New("TextButton", { Parent = Data.Parent.Instance, TextColor3 = Library.Theme["Inactive Text"], Text = "[-]",
@@ -1167,12 +1167,26 @@ do --// UI Source
                     end
                 })
                 if Data.Toggle then
-                    Library:Toggle({Name="sync", Flag=Data.Flag.."Sync", Parent=Items["KeybindWindow"], Default=true})
+                    Library:Toggle({Name="sync", Flag=Data.Flag.."Sync", Parent=Items["KeybindWindow"], Default=true,
+                        Callback=function(Value)
+                            Keybind.SyncEnabled = Value == true
+                            if Keybind.SyncEnabled and Keybind.SyncState then Keybind:SyncState(Data.Toggle.Value) end
+                        end})
+                end
+                function Keybind:SyncState(Bool)
+                    if not Keybind.SyncEnabled then return end
+                    Keybind.Toggled = Bool == true
+                    Flags[Keybind.Flag] = {Mode=Keybind.Mode, Key=Keybind.Key, Toggled=Keybind.Toggled}
+                    Update()
                 end
                 function Keybind:Press(Bool)
-                    if Keybind.Mode=="Toggle" then Keybind.Toggled = not Keybind.Toggled
+                    local SyncToToggle = Data.Toggle and Keybind.SyncEnabled
+                    if Keybind.Mode=="Toggle" then
+                        if SyncToToggle then Keybind.Toggled = not Data.Toggle.Value
+                        else Keybind.Toggled = not Keybind.Toggled end
                     elseif Keybind.Mode=="Hold" then Keybind.Toggled = Bool
                     elseif Keybind.Mode=="Always" then Keybind.Toggled = true end
+                    if SyncToToggle then Data.Toggle:Set(Keybind.Toggled) end
                     Flags[Keybind.Flag] = {Mode=Keybind.Mode, Key=Keybind.Key, Toggled=Keybind.Toggled}
                     if Data.Callback then Library:SafeCall(Data.Callback, Keybind.Toggled) end
                     Update()
@@ -1190,10 +1204,13 @@ do --// UI Source
                     elseif type(Key) == "table" then
                         local RealKey = Key.Key == "Backspace" and "None" or Key.Key
                         Keybind.Key = tostring(Key.Key)
-                        Keybind.Mode = Key.Mode or "Toggle"; Keybind:SetMode(Key.Mode or "Toggle")
+                        Keybind.Mode = Key.Mode or "Toggle"
                         local KeyString = Keys[Keybind.Key] or string.gsub(tostring(RealKey),"Enum.","") or RealKey
                         local TextToDisplay = string.gsub(string.gsub(KeyString,"KeyCode.",""),"UserInputType.","")
                         Keybind.Value = TextToDisplay; Display(TextToDisplay)
+                        if type(Key.Toggled) == "boolean" then Keybind.Toggled = Key.Toggled end
+                        Flags[Keybind.Flag] = {Mode=Keybind.Mode, Key=Keybind.Key, Toggled=Keybind.Toggled}
+                        if Data.Toggle and Keybind.SyncEnabled and type(Key.Toggled) == "boolean" then Data.Toggle:Set(Key.Toggled) end
                         if Data.Callback then Library:SafeCall(Data.Callback, Keybind.Toggled) end
                         Update()
                     elseif table.find({"Toggle","Hold","Always"}, Key) then
@@ -1218,7 +1235,6 @@ do --// UI Source
                     if Keybind.IsOpen and not Items["KeybindWindow"]:IsMouseOverFrame() and not ModeDropdown.Items.OptionHolder:IsMouseOverFrame() then
                         Keybind:SetOpen(false)
                     end
-                    if Data.Toggle and not Data.Toggle.Value then return end
                     if not GPE then
                         if tostring(Input.KeyCode) == Keybind.Key then
                             if Keybind.Mode=="Toggle" then Keybind:Press()
@@ -1380,10 +1396,10 @@ do --// UI Source
                 local Window = { Name = Params.Name or Params.name or "Window", Username = Params.Username or Params.username or "user",
                     Expires = Params.Expires or Params.expires or "", IsOpen = true, Pages = { }, Items = { } }
                 local Items = { } do
-                    -- medido (fluence/etherclient): janela 596x418; [preto][claro][Background] por fora;
+                    -- Proporção compacta da referência: área útil com sidebar e duas colunas.
                     -- painel interno inset a 6px (claro por fora, preto por dentro) com fill Content.
                     Items["InnerFrame"] = New("Frame", { Parent = Library.Holder.Instance, AnchorPoint = Vector2.new(0.5,0.5), Position = UDim2.new(0.5,0,0.5,0),
-                        Size = UDim2.new(0,596,0,418), BackgroundColor3 = Library.Theme["Background"] }):AddToTheme({ BackgroundColor3 = "Background" })
+                        Size = UDim2.new(0,603,0,450), BackgroundColor3 = Library.Theme["Background"] }):AddToTheme({ BackgroundColor3 = "Background" })
                     Ring(Items["InnerFrame"], "raised")
                     if IsMobile then New("UIScale", { Parent = Items["InnerFrame"].Instance, Scale = 0.67 }) end
                     Items["InnerFrame"]:MakeResizeable(Vector2.new(400, 300))
@@ -1903,7 +1919,7 @@ do --// UI Source
             end
 
             local function Columns(Parent, Left, Right)
-                -- Uma única rolagem cobre a faixa Both e as duas colunas, em sequência.
+                -- Uma única rolagem envolve a faixa Both e as duas colunas.
                 local Frame = New("ScrollingFrame", { Parent = Parent, BackgroundTransparency = 1,
                     Size = UDim2.new(1,0,1,0), Visible = false, Active = true,
                     ScrollingEnabled = true, ScrollingDirection = Enum.ScrollingDirection.Y,
@@ -1915,7 +1931,6 @@ do --// UI Source
                 New("UIListLayout", { Parent = Content.Instance, FillDirection = Enum.FillDirection.Vertical,
                     Padding = UDim.new(0,0), SortOrder = Enum.SortOrder.LayoutOrder })
 
-                -- Sections Both ocupam a largura das duas colunas e fluem acima delas.
                 local Wide = New("Frame", { Parent = Content.Instance, Position = UDim2.new(0,Left,0,0),
                     Size = UDim2.new(1,-(Left + Right),0,0), AutomaticSize = Enum.AutomaticSize.Y,
                     BackgroundTransparency = 1, LayoutOrder = 1 })
@@ -2092,13 +2107,12 @@ do --// UI Source
                         }):AddToTheme({TextColor3='Inactive Text'})
                         Library:Create("UIStroke", {Name="\0", Parent=SItems["Text"].Instance})
 
-                        -- Conteúdo da subpágina: reutiliza o mesmo layout de duas colunas + faixa compartilhada.
-                        local SubFrame, SubLeft, SubRight, SubWide = Columns(Library.Holder.Instance, 6, 6)
+                        -- Conteúdo da subpágina com faixa Both e duas colunas.
+                        local SubFrame, Left, Right, Wide = Columns(Library.Holder.Instance, 6, 6)
                         SItems["Page"] = SubFrame
-                        SItems["LeftColumn"] = SubLeft
-                        SItems["RightColumn"] = SubRight
-                        SItems["WideSections"] = SubWide
-                        Sub.ColumnsData = { [1] = SubLeft, [2] = SubRight, Wide = SubWide }
+                        SItems["LeftColumn"], SItems["RightColumn"] = Left, Right
+                        SItems["WideSections"] = Wide
+                        Sub.ColumnsData = { [1] = Left, [2] = Right, Wide = Wide }
                         Sub.Items = SItems
                     end
 
@@ -2189,19 +2203,17 @@ do --// UI Source
             -- ======================== SECTION (MODIFICADO — borda com label no topo) ========================
             Library.Section = function(Self, Params)
                 Params = Params or { }
-                local RequestedSide = Params.Side or Params.side or 1
-                local SideText = type(RequestedSide) == "string" and string.lower(RequestedSide) or ""
+                local SideInput = Params.Side or Params.side or 1
+                local SideText = type(SideInput) == "string" and string.lower(SideInput) or ""
                 local IsWide = SideText == "both"
-                local Side = IsWide and "Both" or (tonumber(RequestedSide) or 1)
+                local Side = IsWide and "Both" or (tonumber(SideInput) or 1)
                 local Section = { Name = Params.Name or Params.name or "Section", Side = Side, Window = Self.Window,
                     Page = Self.Page or Self, ContentOffsetY = Params.ContentOffsetY or 15, Items = { } }
                 local ColumnsData = Self.ColumnsData or (Self.Page and Self.Page.ColumnsData)
-                local ColumnData
-                if ColumnsData then
-                    ColumnData = IsWide and (ColumnsData.Wide or ColumnsData[3]) or ColumnsData[Side]
-                end
+                local ColumnData = ColumnsData and (IsWide and (ColumnsData.Wide or ColumnsData[3]) or ColumnsData[Side])
+                local SectionParent = ColumnData and ColumnData.Instance or Library.UnusedHolder.Instance
                 local Items = { } do
-                    Items["Section"] = New("Frame", { Parent = ColumnData and ColumnData.Instance or Library.Holder.Instance, Size = UDim2.new(1,0,0,0),
+                    Items["Section"] = New("Frame", { Parent = SectionParent, Size = UDim2.new(1,0,0,0),
                         AutomaticSize = Enum.AutomaticSize.Y, BackgroundTransparency = 1 })
                     Items["Border"] = New("Frame", { Parent = Items["Section"].Instance, Size = UDim2.new(1,0,0,0), AutomaticSize = Enum.AutomaticSize.Y,
                         BackgroundColor3 = Library.Theme["Inline"] }):AddToTheme({ BackgroundColor3 = "Inline" })
@@ -2217,6 +2229,7 @@ do --// UI Source
                     end
                     Items["TitleFrame"] = New("Frame", { Parent = Items["Section"].Instance, AnchorPoint = Vector2.new(0.5,0), Position = UDim2.new(0.5,0,0,-6),
                         Size = UDim2.new(1,0,0,14), BackgroundTransparency = 1 })
+                    New("UIPadding", { Parent = Items["TitleFrame"].Instance, PaddingLeft = UDim.new(0,5), PaddingRight = UDim.new(0,5) })
                     Items["Text"] = Text({ Parent = Items["TitleFrame"].Instance, Text = tostring(Section.Name),
                         AnchorPoint = Vector2.new(0.5,0.5), Position = UDim2.new(0.5,0,0.5,0),
                         Size = UDim2.new(0,0,1,0), AutomaticSize = Enum.AutomaticSize.X,
@@ -2240,12 +2253,10 @@ do --// UI Source
                     Items["Content"] = New("Frame", { Parent = Items["Border"].Instance, BackgroundTransparency = 1, Position = UDim2.new(0,4,0,Section.ContentOffsetY),
                         Size = UDim2.new(1,-8,0,0), AutomaticSize = Enum.AutomaticSize.Y })
                     if IsWide then
-                        -- Os controles da section Both fluem alternadamente em duas colunas lado a lado.
                         New("UIListLayout", { Parent = Items["Content"].Instance, FillDirection = Enum.FillDirection.Horizontal,
                             Padding = UDim.new(0,8), SortOrder = Enum.SortOrder.LayoutOrder })
-                        local ContentColumns = {}
+                        local ContentColumns = { }
                         for Index = 1, 2 do
-                            -- Cada coluna usa metade do Content menos metade do espaço central.
                             local Column = New("Frame", { Parent = Items["Content"].Instance, Size = UDim2.new(0.5,-4,0,0),
                                 AutomaticSize = Enum.AutomaticSize.Y, BackgroundTransparency = 1, LayoutOrder = Index })
                             New("UIListLayout", { Parent = Column.Instance, Padding = UDim.new(0, Params.Padding or Library.ElementPadding),
@@ -2414,7 +2425,7 @@ do --// UI Source
                     Default=Params.Default or Params.default or false,
                     Callback=Params.Callback or Params.callback or function() end,
                     Window=Self.Window, Page=Self.Page, Section=Self,
-                    Value=false, Items={ }, SettingsItem=nil,
+                    Value=false, Items={ }, SettingsItem=nil, BoundKeybinds={ },
                     DependsOn=Params.DependsOn or Params.Dependency or Params.dependency,
                     Dependents={ },
                 }
@@ -2483,6 +2494,7 @@ do --// UI Source
                     end
                     if Toggle.SettingsItem then Toggle.SettingsItem:SetOpen(Bool) end
                     Flags[Toggle.Flag] = Bool
+                    for _, BoundKeybind in Toggle.BoundKeybinds do BoundKeybind:SyncState(Bool) end
                     Library:SafeCall(Toggle.Callback, Bool)
                     for _, Dependent in Toggle.Dependents do Dependent:UpdateDependency() end
                 end
@@ -2500,7 +2512,7 @@ do --// UI Source
                 end
                 function Toggle:Keybind(Data)
                     Data = Data or { }
-                    return Library:CreateKeybind({
+                    local Keybind = Library:CreateKeybind({
                         Parent=Items["SubElements"],
                         Name=Data.Name or Data.name or Toggle.Name,
                         Page=Toggle.Page, Section=Toggle.Section, Toggle=Toggle,
@@ -2509,6 +2521,9 @@ do --// UI Source
                         Mode=Data.Mode or Data.mode or "Toggle",
                         Callback=Data.Callback or Data.callback or function() end
                     })
+                    table.insert(Toggle.BoundKeybinds, Keybind)
+                    Keybind:SyncState(Toggle.Value)
+                    return Keybind
                 end
                 function Toggle:Settings()
                     local Settings = { IsOpen = false, Items = { } }
