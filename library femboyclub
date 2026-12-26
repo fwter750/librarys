@@ -1,0 +1,3566 @@
+-- Variables
+    -- Services
+    local InputService = cloneref( game:GetService( "UserInputService" ) )
+    local TextService = cloneref( game:GetService( "TextService" ) )
+    local RunService = cloneref( game:GetService( "RunService" ) )
+    local TweenService = cloneref( game:GetService( "TweenService" ) )
+    local HttpService = cloneref( game:GetService( "HttpService" ) )
+    local Players = cloneref( game:GetService( "Players" ) )
+    local Workspace = cloneref( game:GetService( "Workspace" ) )
+    local CoreGui = cloneref( game:GetService( "CoreGui" ) )
+
+    -- Data types
+    local vec2, vec3, dim2, dim, rgb, off, scale = Vector2.new, Vector3.new, UDim2.new, UDim.new, Color3.fromRGB, UDim2.fromOffset, UDim2.fromScale
+    local rgbseq, rgbkey = ColorSequence.new, ColorSequenceKeypoint.new
+    local clamp, insert, remove = math.clamp, table.insert, table.remove
+
+    local function floor( n ) return math.floor( n + 0.0001 ) end
+--
+
+-- Library init
+    local Env = ( getgenv and getgenv( ) ) or _G
+
+    Env.Library = {
+        Flags = { };
+        ConfigFlags = { };
+        Connections = { };
+        Anims = { };
+        Skins = { };
+        Stack = { };
+        Windows = { };
+        Keybinds = { };
+        Panels = { };
+        Guis = { };
+        Hue = 0.667;
+        TextSize = 12;
+        Folder = "femboy.club";
+        Assets = {
+            { Name = "ProggyClean"; File = "ProggyClean"; Role = "Font"; Url = "https://github.com/chrissimpkins/codeface/raw/refs/heads/master/fonts/proggy-clean/ProggyClean.ttf" };
+            { Name = "ProggyCleanBold"; File = "ProggyCleanBold"; Role = "FontBold"; Url = "https://github.com/elysiumlovefemboys/Fonts/raw/refs/heads/main/ToUSE/ProggyCleanBold.ttf" };
+        };
+        Accent = rgb( 203, 166, 247 );
+        Font = Font.fromEnum( Enum.Font.Code );
+        FontBold = Font.fromEnum( Enum.Font.Code );
+        MouseOffset = vec2( 0, 0 );
+        Transient = false;
+        Unloaded = false;
+        Menu = true;
+    }
+
+    local Library = Env.Library
+    Library.__index = Library
+
+    local Flags, ConfigFlags = Library.Flags, Library.ConfigFlags
+
+    local themes = {
+        preset = { };
+        utility = { };
+        list = {
+            ["Slate"] = { 0.60, rgb( 148, 163, 184 ) };
+            ["Tokyo Night"] = { 0.65, rgb( 122, 162, 247 ) };
+            ["Catppuccin"] = { 0.667, rgb( 203, 166, 247 ) };
+            ["OneTap White"] = { 0.58, rgb( 255, 255, 255 ) };
+        };
+    }
+
+    function Library:Shade( n )
+        return Color3.fromHSV( Library.Hue, clamp( 0.35 - n * 0.04, 0, 1 ), clamp( 0.18 + n * 0.085, 0, 1 ) )
+    end
+
+    function Library:Ink( t )
+        return Color3.fromHSV( Library.Hue, clamp( 0.17 - t * 0.02, 0, 1 ), clamp( 0.78 + t * 0.18, 0, 1 ) )
+    end
+
+    function Library:Tint( t )
+        if t >= 0 then
+            return Library.Accent:Lerp( rgb( 255, 255, 255 ), t * 0.25 )
+        end
+
+        return Library.Accent:Lerp( Color3.new( 0, 0, 0 ), -t * 0.28 )
+    end
+
+    function Library:Header( t )
+        return Library:Tint( -0.35 ):Lerp( Library:Tint( 1 ), t )
+    end
+
+    function Library:Palette( )
+        return {
+            outline = rgb( 0, 0, 0 );
+            field = Library:Shade( 0 );
+            background = Library:Shade( 1 );
+            raised = Library:Shade( 2 );
+            inline = Library:Shade( 3 );
+            accent = Library:Tint( 0 );
+            text_color = Library:Ink( 1 );
+            text_dim = Library:Ink( 0 );
+            text_off = Library:Ink( -0.6 );
+        }
+    end
+
+    themes.preset = Library:Palette( )
+
+    for theme in themes.preset do
+        themes.utility[theme] = { BackgroundColor3 = { }; TextColor3 = { }; Color = { }; PlaceholderColor3 = { } }
+    end
+--
+
+-- Library functions
+    -- Misc functions
+        function Library:Create( class, options )
+            local ins = Instance.new( class )
+            local parent = options.Parent
+
+            ins.Name = "\0"
+
+            for prop, value in options do
+                if prop ~= "Parent" then ins[prop] = value end
+            end
+
+            ins.Parent = parent
+            return ins
+        end
+
+        function Library:Themify( instance, theme, property )
+            if Library.Transient then return end
+
+            insert( themes.utility[theme][property], instance )
+        end
+
+        function Library:RefreshTheme( theme, color )
+            for property, instances in themes.utility[theme] do
+                for _, object in instances do
+                    if object[property] == themes.preset[theme] then object[property] = color end
+                end
+            end
+
+            themes.preset[theme] = color
+        end
+
+        function Library:Skin( fn )
+            fn( )
+
+            if not Library.Transient then insert( Library.Skins, fn ) end
+        end
+
+        function Library:Temporary( fn )
+            Library.Transient = true
+
+            local ok, err = pcall( fn )
+
+            Library.Transient = false
+            if not ok then warn( err ) end
+        end
+
+        function Library:SetTheme( hue, accent )
+            Library.Hue = hue or Library.Hue
+            Library.Accent = accent or Library.Accent
+
+            for theme, color in Library:Palette( ) do
+                Library:RefreshTheme( theme, color )
+            end
+
+            for _, fn in Library.Skins do fn( ) end
+            for _, a in Library.Anims do a.apply( a.v ) end
+        end
+
+        function Library:Connection( signal, callback )
+            local connection = signal:Connect( callback )
+            insert( Library.Connections, connection )
+            return connection
+        end
+
+        function Library:Face( bold )
+            return bold and Library.FontBold or Library.Font
+        end
+
+        function Library:Stroke( instance )
+            return Library:Create( "UIStroke", {
+                Parent = instance;
+                Color = rgb( 0, 0, 0 );
+                Thickness = 1;
+                ApplyStrokeMode = Enum.ApplyStrokeMode.Contextual;
+                LineJoinMode = Enum.LineJoinMode.Miter;
+            } )
+        end
+
+        function Library:Supported( )
+            return ( isfolder and makefolder and isfile and writefile and readfile and getcustomasset ) and true or false
+        end
+
+        function Library:AssetPath( asset, extension )
+            return Library.Folder .. "/assets/" .. asset.File .. "." .. extension
+        end
+
+        function Library:IsFont( data )
+            local magic = type( data ) == "string" and #data > 12 and data:sub( 1, 4 )
+
+            return magic == "\0\1\0\0" or magic == "OTTO" or magic == "ttcf" or magic == "true"
+        end
+
+        function Library:AssetReady( asset )
+            local path = Library:AssetPath( asset, "ttf" )
+
+            if not isfile( path ) then return false end
+            if Library:IsFont( readfile( path ) ) then return true end
+
+            if delfile then delfile( path ) end
+
+            return false
+        end
+
+        function Library:Download( asset )
+            for _ = 1, 2 do
+                local success, data = pcall( game.HttpGet, game, asset.Url )
+
+                if success and Library:IsFont( data ) then
+                    writefile( Library:AssetPath( asset, "ttf" ), data )
+                    return true
+                end
+
+                task.wait( 0.3 )
+            end
+
+            return false
+        end
+
+        function Library:Register( asset )
+            local success, font = pcall( function( )
+                local descriptor = Library:AssetPath( asset, "font" )
+
+                writefile( descriptor, HttpService:JSONEncode( {
+                    name = asset.File;
+                    faces = { { name = "Regular", weight = 400, style = "Normal", assetId = getcustomasset( Library:AssetPath( asset, "ttf" ) ) } };
+                } ) )
+
+                return Font.new( getcustomasset( descriptor ), Enum.FontWeight.Regular, Enum.FontStyle.Normal )
+            end )
+
+            return success and font or nil
+        end
+
+        -- Registers a font that is already on disk and applies it right away
+        function Library:ApplyAsset( asset )
+            if asset.Applied then return true end
+            if not Library:AssetReady( asset ) then return false end
+
+            local font = Library:Register( asset )
+
+            if not font then return false end
+
+            Library[asset.Role] = font
+            asset.Applied = true
+
+            return true
+        end
+
+        -- Checks the assets folder and applies every font that is already there (no waiting, no UI)
+        function Library:PrepareAssets( )
+            if not Library:Supported( ) then return nil end
+
+            for _, directory in { Library.Folder, Library.Folder .. "/assets" } do
+                if not isfolder( directory ) then makefolder( directory ) end
+            end
+
+            local missing = { }
+
+            for _, asset in Library.Assets do
+                if not Library:ApplyAsset( asset ) then insert( missing, asset ) end
+            end
+
+            return missing
+        end
+
+        function Library:LoadAssets( report, applied )
+            report = report or function( ) end
+            applied = applied or function( ) end
+
+            if not Library:Supported( ) then
+                report( "No file support, using default font", 1 )
+                return false
+            end
+
+            report( "Checking assets", 0.1 )
+            task.wait( 0.2 )
+
+            local missing = Library:PrepareAssets( )
+            local failed = 0
+
+            applied( )
+
+            if #missing == 0 then
+                report( "Assets found", 0.5 )
+                task.wait( 0.2 )
+            else
+                for index, asset in missing do
+                    report( "Downloading " .. asset.Name, 0.2 + 0.6 * ( index - 1 ) / #missing )
+
+                    if Library:Download( asset ) and Library:ApplyAsset( asset ) then
+                        applied( )
+                    else
+                        failed += 1
+                    end
+                end
+
+                report( "Download finished", 0.8 )
+            end
+
+            report( "Applying fonts", 0.9 )
+
+            for _, asset in Library.Assets do
+                if not asset.Applied and asset.Role == "FontBold" then
+                    Library.FontBold = Library.Font
+                end
+            end
+
+            task.wait( 0.2 )
+            report( failed > 0 and "Using fallback font" or "Fonts ready", 1 )
+
+            return failed == 0
+        end
+
+        function Library:Center( width, height, offsetX, offsetY )
+            local camera = Workspace.CurrentCamera
+            local view = camera and camera.ViewportSize or vec2( 1920, 1080 )
+
+            return off( floor( ( view.X - width ) / 2 + ( offsetX or 0 ) ), floor( ( view.Y - height ) / 2 + ( offsetY or 0 ) ) )
+        end
+
+        Library.Items = Library:Create( "ScreenGui", {
+            Parent = ( gethui and gethui( ) ) or CoreGui;
+            Name = HttpService:GenerateGUID( false );
+            ResetOnSpawn = false;
+            IgnoreGuiInset = true;
+            ZIndexBehavior = Enum.ZIndexBehavior.Sibling;
+            DisplayOrder = 100;
+        } )
+
+        Library.Overlay = Library:Create( "Frame", {
+            Parent = Library.Items;
+            BackgroundTransparency = 1;
+            BorderSizePixel = 0;
+            Size = scale( 1, 1 );
+            ZIndex = 100;
+        } )
+
+        function Library:Anim( instance, init, target, apply )
+            insert( Library.Anims, { v = init; target = target; apply = apply; inst = instance } )
+            apply( init )
+        end
+
+        Library:Connection( RunService.Heartbeat, function( dt )
+            local k = math.min( 1, 15 * dt )
+
+            for i = #Library.Anims, 1, -1 do
+                local a = Library.Anims[i]
+
+                if not a.inst:IsDescendantOf( Library.Items ) then
+                    remove( Library.Anims, i )
+                else
+                    local t = a.target( )
+
+                    if math.abs( t - a.v ) > 0.002 then
+                        a.v = a.v + ( t - a.v ) * k
+                        a.apply( a.v )
+                    elseif a.v ~= t then
+                        a.v = t
+                        a.apply( t )
+                    end
+                end
+            end
+        end )
+
+        function Library:Mouse( )
+            local pos = InputService:GetMouseLocation( )
+            local cam = Workspace.CurrentCamera
+
+            if cam then
+                local fix = ( cam.ViewportSize.Y - Library.Overlay.AbsoluteSize.Y ) - Library.Overlay.AbsolutePosition.Y
+
+                if fix > 0 and fix < 100 then pos -= vec2( 0, fix ) end
+            end
+
+            return pos - Library.MouseOffset
+        end
+
+        function Library:IsPress( input )
+            return input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch
+        end
+
+        function Library:Draggify( target, fn, start )
+            target.InputBegan:Connect( function( input )
+                if not Library:IsPress( input ) then return end
+
+                if start then start( Library:Mouse( ) ) end
+                fn( Library:Mouse( ) )
+
+                local move, stop
+
+                move = InputService.InputChanged:Connect( function( changed )
+                    if changed.UserInputType == Enum.UserInputType.MouseMovement or changed.UserInputType == Enum.UserInputType.Touch then
+                        fn( Library:Mouse( ) )
+                    end
+                end )
+
+                stop = InputService.InputEnded:Connect( function( ended )
+                    if Library:IsPress( ended ) then
+                        move:Disconnect( )
+                        stop:Disconnect( )
+                    end
+                end )
+            end )
+        end
+
+        function Library:DragFrame( handle, frame )
+            local dragging, startMouse, startPos
+
+            handle.InputBegan:Connect( function( input )
+                if not Library:IsPress( input ) then return end
+
+                Library:CloseActive( )
+                dragging, startMouse, startPos = true, Library:Mouse( ), frame.Position
+            end )
+
+            Library:Connection( InputService.InputChanged, function( input )
+                if not dragging then return end
+
+                if input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch then
+                    local delta = Library:Mouse( ) - startMouse
+
+                    frame.Position = dim2( startPos.X.Scale, startPos.X.Offset + delta.X, startPos.Y.Scale, startPos.Y.Offset + delta.Y )
+                end
+            end )
+
+            Library:Connection( InputService.InputEnded, function( input )
+                if Library:IsPress( input ) then dragging = false end
+            end )
+        end
+
+        function Library:Fade( frame, on, still )
+            if on then frame.Visible = true end
+
+            local tween = TweenService:Create( frame, TweenInfo.new( 0.22, Enum.EasingStyle.Quad, Enum.EasingDirection.Out ), { GroupTransparency = on and 0 or 1 } )
+
+            tween.Completed:Connect( function()
+                if not still( ) then frame.Visible = false end
+            end )
+
+            tween:Play( )
+        end
+
+        function Library:CloseFrom( index )
+            for k = #Library.Stack, index, -1 do
+                local entry = remove( Library.Stack, k )
+
+                entry.catcher:Destroy( )
+                entry.close( )
+            end
+        end
+
+        function Library:CloseActive( ) Library:CloseFrom( 1 ) end
+        function Library:CloseTop( ) Library:CloseFrom( #Library.Stack ) end
+
+        function Library:OpenActive( close, z, nested )
+            if not nested then Library:CloseActive( ) end
+
+            local catcher = Library:Create( "TextButton", {
+                Parent = Library.Overlay;
+                BackgroundTransparency = 1;
+                BorderSizePixel = 0;
+                Text = "";
+                AutoButtonColor = false;
+                Active = true;
+                Size = scale( 1, 1 );
+                ZIndex = z - 1;
+            } )
+
+            insert( Library.Stack, { close = close; catcher = catcher } )
+
+            local index = #Library.Stack
+
+            catcher.InputBegan:Connect( function( input )
+                if Library:IsPress( input ) then Library:CloseFrom( index ) end
+            end )
+        end
+
+        function Library:Unload( )
+            Library.Unloaded = true
+            Library:CloseActive( )
+
+            for _, connection in Library.Connections do connection:Disconnect( ) end
+
+            Library.Items:Destroy( )
+            for _, gui in Library.Guis do gui:Destroy( ) end
+            Env.Library = nil
+        end
+    --
+
+    -- Drawing helpers
+        function Library:Measure( str, bold, size )
+            local ok, bounds = pcall( function( )
+                local params = Instance.new( "GetTextBoundsParams" )
+
+                params.Text = str
+                params.Font = Library:Face( bold )
+                params.Size = size or Library.TextSize
+                params.Width = 10000
+
+                return TextService:GetTextBoundsAsync( params )
+            end )
+
+            if ok and bounds then return math.ceil( bounds.X ) end
+
+            return math.ceil( #str * ( size or Library.TextSize ) * 0.6 )
+        end
+
+        function Library:Rect( parent, position, size, color )
+            local isTheme = type( color ) == "string"
+
+            local frame = Library:Create( "Frame", {
+                Parent = parent;
+                BorderSizePixel = 0;
+                Position = position;
+                Size = size;
+                BackgroundColor3 = isTheme and themes.preset[color] or color;
+            } )
+
+            if isTheme then Library:Themify( frame, color, "BackgroundColor3" ) end
+
+            return frame
+        end
+
+        function Library:Text( parent, x, cy, str, color, bold, height, size )
+            height = height or 16
+
+            local label = Library:Create( "TextLabel", {
+                Parent = parent;
+                BackgroundTransparency = 1;
+                BorderSizePixel = 0;
+                Position = off( floor( x ), floor( cy - height / 2 ) );
+                Size = off( 0, height );
+                AutomaticSize = Enum.AutomaticSize.X;
+                FontFace = Library:Face( bold );
+                TextSize = size or Library.TextSize;
+                Text = str;
+                TextXAlignment = Enum.TextXAlignment.Left;
+                TextYAlignment = Enum.TextYAlignment.Center;
+                TextStrokeTransparency = 1;
+                TextColor3 = color and themes.preset[color] or rgb( 255, 255, 255 );
+            } )
+
+            Library:Stroke( label )
+
+            if color then Library:Themify( label, color, "TextColor3" ) end
+
+            return label
+        end
+
+        function Library:Ring( parent )
+            local outer = Library:Create( "Frame", {
+                Parent = parent;
+                BackgroundTransparency = 1;
+                BorderSizePixel = 0;
+                Position = off( 1, 1 );
+                Size = dim2( 1, -2, 1, -2 );
+                ZIndex = 2;
+            } )
+
+            Library:Create( "UIStroke", {
+                Parent = outer;
+                Color = rgb( 0, 0, 0 );
+                Thickness = 1;
+                ApplyStrokeMode = Enum.ApplyStrokeMode.Border;
+                LineJoinMode = Enum.LineJoinMode.Miter;
+            } )
+
+            local inner = Library:Create( "Frame", {
+                Parent = parent;
+                BackgroundTransparency = 1;
+                BorderSizePixel = 0;
+                Position = off( 2, 2 );
+                Size = dim2( 1, -4, 1, -4 );
+                ZIndex = 2;
+            } )
+
+            local line = Library:Create( "UIStroke", {
+                Parent = inner;
+                Color = themes.preset.inline;
+                Thickness = 1;
+                ApplyStrokeMode = Enum.ApplyStrokeMode.Border;
+                LineJoinMode = Enum.LineJoinMode.Miter;
+            } ); Library:Themify( line, "inline", "Color" )
+        end
+
+        function Library:Bevel( parent, x, y, w, h, custom )
+            local root = Library:Create( "Frame", {
+                Parent = parent;
+                BorderSizePixel = 0;
+                BackgroundColor3 = rgb( 255, 255, 255 );
+                Position = off( x, y );
+                Size = off( w, h );
+            } )
+
+            local gradient = Library:Create( "UIGradient", { Parent = root; Rotation = 90 } )
+
+            Library:Ring( root )
+
+            if not custom then
+                Library:Skin( function( )
+                    gradient.Color = rgbseq( Library:Shade( 2 ), Library:Shade( 0 ) )
+                end )
+            end
+
+            return root, gradient
+        end
+
+        function Library:Hit( parent, x, y, w, h )
+            return Library:Create( "TextButton", {
+                Parent = parent;
+                BackgroundTransparency = 1;
+                BorderSizePixel = 0;
+                Text = "";
+                AutoButtonColor = false;
+                Active = true;
+                Selectable = false;
+                Position = off( x, y );
+                Size = off( w, h );
+                ZIndex = 8;
+            } )
+        end
+
+        function Library:Hovering( button )
+            local state = { v = false; held = false }
+
+            button.MouseEnter:Connect( function( ) state.v = true end )
+            button.MouseLeave:Connect( function( ) state.v = false; state.held = false end )
+            button.MouseButton1Down:Connect( function( ) state.held = true end )
+            button.MouseButton1Up:Connect( function( ) state.held = false end )
+
+            return state
+        end
+
+        function Library:HeaderLine( parent, x0, y, x1, height, gx0, gx1 )
+            local width = x1 - x0
+
+            local function segment( xa, xb )
+                if xb <= xa then return end
+
+                local frame = Library:Create( "Frame", {
+                    Parent = parent;
+                    BorderSizePixel = 0;
+                    BackgroundColor3 = rgb( 255, 255, 255 );
+                    Position = off( xa, y );
+                    Size = off( xb - xa, height );
+                } )
+
+                local gradient = Library:Create( "UIGradient", { Parent = frame } )
+
+                Library:Skin( function( )
+                    gradient.Color = rgbseq( Library:Header( ( xa - x0 ) / width ), Library:Header( ( xb - x0 ) / width ) )
+                end )
+            end
+
+            if gx1 and gx1 > gx0 then
+                segment( x0, gx0 )
+                segment( gx1, x1 )
+            else
+                segment( x0, x1 )
+            end
+        end
+
+        function Library:Row( parent, height )
+            return Library:Create( "Frame", {
+                Parent = parent.Items.GroupElements or parent.Items.Elements;
+                BackgroundTransparency = 1;
+                BorderSizePixel = 0;
+                Size = dim2( 1, 0, 0, height );
+            } )
+        end
+
+        function Library:InputBox( parent, x, y, w, h, hint, str )
+            local state = { v = false }
+            local root, gradient = Library:Bevel( parent, x, y, w, h or 20, true )
+
+            local box = Library:Create( "TextBox", {
+                Parent = root;
+                BackgroundTransparency = 1;
+                BorderSizePixel = 0;
+                Position = off( 5, 2 );
+                Size = off( w - 10, ( h or 20 ) - 4 );
+                FontFace = Library:Face( false );
+                TextSize = Library.TextSize;
+                PlaceholderText = hint or "";
+                Text = str or "";
+                ClearTextOnFocus = false;
+                TextXAlignment = Enum.TextXAlignment.Left;
+                TextYAlignment = Enum.TextYAlignment.Center;
+                TextStrokeTransparency = 1;
+                ClipsDescendants = true;
+                TextColor3 = themes.preset.text_color;
+                PlaceholderColor3 = themes.preset.text_off;
+                ZIndex = 7;
+            } ); Library:Themify( box, "text_color", "TextColor3" ); Library:Themify( box, "text_off", "PlaceholderColor3" )
+
+            Library:Stroke( box )
+
+            box.MouseEnter:Connect( function( ) state.v = true end )
+            box.MouseLeave:Connect( function( ) state.v = false end )
+
+            Library:Anim( root, 0, function( ) return ( state.v or box:IsFocused( ) ) and 1 or 0 end, function( v )
+                gradient.Color = rgbseq( Library:Shade( 2 + 0.37 * v ), Library:Shade( 0.32 * v ) )
+            end )
+
+            return box, root
+        end
+
+        function Library:Scroll( parent, x, y, w, h )
+            local box = Library:Rect( parent, off( x, y ), off( w, h ), "field" )
+
+            Library:Ring( box )
+
+            local list = Library:Create( "ScrollingFrame", {
+                Parent = box;
+                BackgroundTransparency = 1;
+                BorderSizePixel = 0;
+                Position = off( 4, 4 );
+                Size = off( w - 8, h - 8 );
+                CanvasSize = off( 0, 0 );
+                AutomaticCanvasSize = Enum.AutomaticSize.Y;
+                ScrollBarThickness = 0;
+                ClipsDescendants = true;
+                ZIndex = 6;
+            } )
+
+            Library:Create( "UIListLayout", { Parent = list; SortOrder = Enum.SortOrder.LayoutOrder } )
+
+            return list
+        end
+
+        function Library:BuildList( list, Cfg, width, properties, onPick )
+            return function( )
+                Cfg.Repaints = { }
+
+                for _, child in list:GetChildren( ) do
+                    if child:IsA( "TextButton" ) then child:Destroy( ) end
+                end
+
+                for idx, name in Cfg.Options do
+                    local hov = false
+
+                    local item = Library:Create( "TextButton", {
+                        Parent = list;
+                        BackgroundTransparency = 1;
+                        BorderSizePixel = 0;
+                        AutoButtonColor = false;
+                        Active = true;
+                        Size = off( width - 8, 18 );
+                        Text = name;
+                        TextSize = Library.TextSize;
+                        FontFace = Library:Face( false );
+                        TextXAlignment = Enum.TextXAlignment.Left;
+                        TextStrokeTransparency = 1;
+                        TextColor3 = rgb( 255, 255, 255 );
+                        LayoutOrder = idx;
+                        ZIndex = 7;
+                    } )
+
+                    Library:Stroke( item )
+                    Library:Create( "UIPadding", { Parent = item; PaddingLeft = dim( 0, 2 ) } )
+
+                    local function target( )
+                        return Cfg.Index == idx and 2 or ( hov and 1 or 0 )
+                    end
+
+                    local last = 0
+
+                    local function paint( val )
+                        last = val
+
+                        local color = Library:Ink( 0 ):Lerp( Library:Ink( 1 ), math.min( val, 1 ) ):Lerp( Library:Tint( 0 ), math.max( val - 1, 0 ) )
+                        local override = properties.TextColor and properties.TextColor( name )
+
+                        item.TextColor3 = override and override:Lerp( rgb( 255, 255, 255 ), math.min( val, 1 ) * 0.3 ) or color
+                    end
+
+                    Cfg.Repaints[idx] = function( ) paint( last ) end
+
+                    Library:Anim( item, target( ), target, paint )
+
+                    item.MouseEnter:Connect( function( ) hov = true end )
+                    item.MouseLeave:Connect( function( ) hov = false end )
+
+                    item.MouseButton1Click:Connect( function( )
+                        Cfg.Index = idx
+                        Flags[Cfg.Flag] = idx
+
+                        if onPick then onPick( idx, name ) end
+                        Cfg.Callback( idx, name )
+                    end )
+                end
+            end
+        end
+    --
+
+    -- Character preview
+        function Library:LoadCharacter( callback )
+            task.spawn( function( )
+                local lp = Players.LocalPlayer
+                local char = lp and lp.Character
+
+                for _ = 1, 20 do
+                    if char or Library.Unloaded then break end
+
+                    task.wait( 0.25 )
+                    char = lp and lp.Character
+                end
+
+                if Library.Unloaded then return end
+
+                if char then
+                    char:WaitForChild( "HumanoidRootPart", 5 )
+                    task.wait( 0.5 )
+                    char.Archivable = true
+                end
+
+                if not Library.Unloaded then callback( char and char:Clone( ) ) end
+            end )
+        end
+
+        function Library:FitModel( model, world )
+            local root = model:FindFirstChild( "HumanoidRootPart" )
+
+            for _, d in model:GetDescendants( ) do
+                if d:IsA( "BasePart" ) then
+                    d.Anchored = root == nil or d == root
+                    d.CanCollide = false
+                elseif d:IsA( "BaseScript" ) or d:IsA( "ForceField" ) or d:IsA( "TouchTransmitter" ) or d:IsA( "ClickDetector" ) then
+                    d:Destroy( )
+                elseif d:IsA( "Humanoid" ) then
+                    d.DisplayDistanceType = Enum.HumanoidDisplayDistanceType.None
+                end
+            end
+
+            local cf, size = model:GetBoundingBox( )
+
+            model:PivotTo( CFrame.new( -cf.X, -( cf.Y - size.Y / 2 ), -cf.Z ) * model:GetPivot( ) )
+            model.Parent = world
+
+            return math.sqrt( ( size.X / 2 ) ^ 2 + ( size.Z / 2 ) ^ 2 ), math.max( size.Y / 2, 0.5 )
+        end
+
+        function Library:IdleId( model )
+            local animate = model:FindFirstChild( "Animate" )
+            local idle = animate and animate:FindFirstChild( "idle" )
+            local anim = idle and ( idle:FindFirstChild( "Animation1" ) or idle:FindFirstChildOfClass( "Animation" ) )
+
+            if anim and anim.AnimationId ~= "" then return anim.AnimationId end
+
+            local hum = model:FindFirstChildOfClass( "Humanoid" )
+
+            return ( hum and hum.RigType == Enum.HumanoidRigType.R6 ) and "rbxassetid://180435571" or "rbxassetid://507766666"
+        end
+
+        function Library:PlayIdle( model, id )
+            local hum = model:FindFirstChildOfClass( "Humanoid" )
+
+            if not hum then return end
+
+            local animator = hum:FindFirstChildOfClass( "Animator" ) or Library:Create( "Animator", { Name = "Animator"; Parent = hum } )
+            local animation = Library:Create( "Animation", { Name = "Idle"; AnimationId = id } )
+            local ok, track = pcall( function( ) return animator:LoadAnimation( animation ) end )
+
+            if not ok or not track then return end
+
+            track.Looped = true
+            track.Priority = Enum.AnimationPriority.Idle
+            track:Play( )
+
+            return track
+        end
+    --
+
+    -- Theme/Config
+        function Library:Serialize( value )
+            local kind = typeof( value )
+
+            if kind == "Color3" then
+                return { __type = "Color3"; hex = value:ToHex( ) }
+            elseif kind == "EnumItem" then
+                return { __type = "Enum"; name = tostring( value ) }
+            elseif kind == "table" then
+                local out = { }
+
+                for k, v in value do out[k] = Library:Serialize( v ) end
+
+                return out
+            end
+
+            return value
+        end
+
+        function Library:Deserialize( value )
+            if type( value ) ~= "table" then return value end
+
+            if value.__type == "Color3" then
+                return Color3.fromHex( value.hex )
+            elseif value.__type == "Enum" then
+                local parts = string.split( value.name, "." )
+                local ok, item = pcall( function( ) return Enum[parts[2]][parts[3]] end )
+
+                return ok and item or nil
+            end
+
+            local out = { }
+
+            for k, v in value do out[k] = Library:Deserialize( v ) end
+
+            return out
+        end
+
+        function Library:GetConfig( )
+            local config = { }
+
+            for flag in ConfigFlags do
+                if Flags[flag] ~= nil then config[flag] = Library:Serialize( Flags[flag] ) end
+            end
+
+            return HttpService:JSONEncode( config )
+        end
+
+        function Library:LoadConfig( json )
+            local ok, config = pcall( HttpService.JSONDecode, HttpService, json )
+
+            if not ok or type( config ) ~= "table" then return false end
+
+            for flag, value in config do
+                local setter = ConfigFlags[flag]
+
+                if setter then
+                    task.spawn( function( )
+                        local success, err = pcall( setter, Library:Deserialize( value ) )
+
+                        if not success then warn( "config '" .. tostring( flag ) .. "': " .. tostring( err ) ) end
+                    end )
+                end
+            end
+
+            return true
+        end
+
+        function Library:CleanName( name )
+            name = string.gsub( tostring( name or "" ), "[^%w _%-%.]", "" )
+
+            return ( string.match( name, "^%s*(.-)%s*$" ) )
+        end
+
+        function Library:ConfigPath( name )
+            return Library.Folder .. "/configs/" .. name .. ".json"
+        end
+
+        function Library:EnsureConfigFolder( )
+            for _, directory in { Library.Folder, Library.Folder .. "/configs" } do
+                if not isfolder( directory ) then makefolder( directory ) end
+            end
+        end
+
+        function Library:ListConfigs( )
+            local names = { }
+
+            if not Library:Supported( ) or not listfiles then return names end
+
+            local ok, files = pcall( function( )
+                Library:EnsureConfigFolder( )
+
+                return listfiles( Library.Folder .. "/configs" )
+            end )
+
+            if not ok then return names end
+
+            for _, file in files do
+                local name = string.match( file, "([^/\\]+)%.json$" )
+
+                if name then insert( names, name ) end
+            end
+
+            table.sort( names, function( a, b ) return string.lower( a ) < string.lower( b ) end )
+
+            return names
+        end
+
+        function Library:ConfigExists( name )
+            return Library:Supported( ) and isfile( Library:ConfigPath( name ) )
+        end
+
+        function Library:SaveConfig( name )
+            name = Library:CleanName( name )
+
+            if name == "" then return false, "Invalid name" end
+            if not Library:Supported( ) then return false, "No file support" end
+
+            local ok = pcall( function( )
+                Library:EnsureConfigFolder( )
+                writefile( Library:ConfigPath( name ), Library:GetConfig( ) )
+            end )
+
+            return ok, ok and ( "Saved " .. name ) or "Save failed"
+        end
+
+        function Library:LoadConfigFile( name )
+            name = Library:CleanName( name )
+
+            if name == "" then return false, "Select a config" end
+            if not Library:ConfigExists( name ) then return false, "Config not found" end
+
+            local ok, json = pcall( readfile, Library:ConfigPath( name ) )
+
+            if not ok or not Library:LoadConfig( json ) then return false, "Invalid config file" end
+
+            return true, "Loaded " .. name
+        end
+
+        function Library:DeleteConfig( name )
+            name = Library:CleanName( name )
+
+            if name == "" then return false, "Select a config" end
+            if not Library:ConfigExists( name ) then return false, "Config not found" end
+            if not delfile then return false, "Delete not supported" end
+
+            local ok = pcall( delfile, Library:ConfigPath( name ) )
+
+            if ok and Library:GetAutoload( ) == name then Library:SetAutoload( nil ) end
+
+            return ok, ok and ( "Deleted " .. name ) or "Delete failed"
+        end
+
+        function Library:GetAutoload( )
+            local path = Library.Folder .. "/autoload.txt"
+
+            if not Library:Supported( ) or not isfile( path ) then return nil end
+
+            local ok, name = pcall( readfile, path )
+            name = ok and Library:CleanName( name ) or ""
+
+            return name ~= "" and name or nil
+        end
+
+        function Library:SetAutoload( name )
+            local path = Library.Folder .. "/autoload.txt"
+
+            if not Library:Supported( ) then return false end
+
+            if not name then
+                if isfile( path ) and delfile then pcall( delfile, path ) end
+
+                return true
+            end
+
+            return ( pcall( function( )
+                Library:EnsureConfigFolder( )
+                writefile( path, name )
+            end ) )
+        end
+
+        function Library:LoadAutoload( )
+            local name = Library:GetAutoload( )
+
+            if name and Library:ConfigExists( name ) then return Library:LoadConfigFile( name ) end
+
+            return false
+        end
+
+        function Library:SetVisible( visible )
+            Library.Menu = visible
+
+            for _, window in Library.Windows do window.Apply( ) end
+            for _, panel in Library.Panels do panel.Apply( ) end
+
+            if Library.Dock then
+                Library:Fade( Library.Dock, visible, function( ) return Library.Menu end )
+            end
+        end
+    --
+--
+
+-- Element functions
+    -- Label
+        ---@class LabelProps
+        ---@field Name string Displayed text
+
+        ---@param properties LabelProps
+        ---@return table label Chainable object (:Colorpicker, :Keybind)
+        function Library:Label( properties )
+            local Cfg = {
+                Name = properties.Name or "Label";
+                Width = self.Width;
+                Items = { };
+            }
+
+            local Items = Cfg.Items; do
+                Items.Row = Library:Row( self, 18 )
+                Items.Text = Library:Text( Items.Row, 0, 9, Cfg.Name, "text_color", false, 16 )
+            end
+
+            Cfg.KeyX, Cfg.KeyRight = self.Width - 1, true
+            Cfg.Picks = 0
+
+            function Cfg.Set( text ) Items.Text.Text = text end
+            function Cfg.SetVisible( on ) Items.Row.Visible = on end
+
+            return setmetatable( Cfg, Library )
+        end
+
+        function Library:Spacer( height )
+            return Library:Row( self, height or 6 )
+        end
+    --
+
+    -- Toggle
+        ---@class ToggleProps
+        ---@field Name string Text shown next to the box
+        ---@field Flag string? Key in Library.Flags (default: Name)
+        ---@field Default boolean? Initial state (default: false)
+        ---@field Callback fun(value: boolean)?
+
+        ---@param properties ToggleProps
+        ---@return table toggle Chainable object (:Keybind, :Colorpicker)
+        function Library:Toggle( properties )
+            local Cfg = {
+                Name = properties.Name or "Toggle";
+                Flag = properties.Flag or properties.Name or "Toggle";
+                Default = properties.Default or false;
+                Callback = properties.Callback or function( ) end;
+                Enabled = false;
+                Keep = self.Keep;
+                Width = self.Width;
+                Picks = 0;
+                Items = { };
+            }
+
+            local Items = Cfg.Items; do
+                local textWidth = Library:Measure( Cfg.Name, false )
+
+                Items.Row = Library:Row( self, 18 )
+                Items.Box, Items.Gradient = Library:Bevel( Items.Row, 0, 1, 16, 16, true )
+                Items.Label = Library:Text( Items.Row, 20, 9, Cfg.Name, nil, false, 16 )
+                Items.Click = Library:Hit( Items.Row, 0, 0, 20 + textWidth + 4, 18 )
+
+                Cfg.KeyX, Cfg.KeyRight = 20 + textWidth + 12, false
+                Cfg.State = Library:Hovering( Items.Click )
+            end
+
+            Library:Anim( Items.Box, 0, function( ) return Cfg.Enabled and 1 or 0 end, function( v )
+                Items.Gradient.Color = rgbseq( Library:Shade( 2 ):Lerp( Library:Tint( 0 ), v ), Library:Shade( 0 ):Lerp( Library:Tint( -1 ), v ) )
+            end )
+
+            Library:Anim( Items.Label, 0, function( ) return ( Cfg.State.v or Cfg.Enabled ) and 1 or 0 end, function( v )
+                Items.Label.TextColor3 = Library:Ink( -0.6 ):Lerp( Library:Ink( 1 ), v )
+            end )
+
+            function Cfg.Set( value, silent )
+                Cfg.Enabled = value and true or false
+                Flags[Cfg.Flag] = Cfg.Enabled
+
+                if not silent then Cfg.Callback( Cfg.Enabled ) end
+            end
+
+            function Cfg.Get( ) return Cfg.Enabled end
+            function Cfg.SetVisible( on ) Items.Row.Visible = on end
+
+            Items.Click.MouseButton1Click:Connect( function( )
+                if not Cfg.Keep then Library:CloseActive( ) end
+
+                Cfg.Set( not Cfg.Enabled )
+            end )
+
+            Cfg.Set( Cfg.Default, true )
+            ConfigFlags[Cfg.Flag] = Cfg.Set
+
+            return setmetatable( Cfg, Library )
+        end
+
+        Library.Checkbox = Library.Toggle
+    --
+
+    -- Keybind
+        function Library:MakeKeybind( parent, x, cy, properties, atRight, fallback )
+            local ModeNames = { "Toggle", "Hold", "Always" }
+
+            local Cfg = {
+                Flag = properties.Flag or properties.Name or "Keybind";
+                Name = properties.Name or fallback or properties.Flag or "Keybind";
+                Key = properties.Default;
+                Mode = math.max( ( table.find( ModeNames, properties.Mode ) or 1 ) - 1, 0 );
+                State = properties.State == true;
+                Callback = properties.Callback or function( ) end;
+                Items = { };
+            }
+
+            local Items = Cfg.Items
+            local listening, hovering, popup = false, false, nil
+
+            Items.Button = Library:Create( "TextButton", {
+                Parent = parent;
+                BackgroundTransparency = 1;
+                BorderSizePixel = 0;
+                AutoButtonColor = false;
+                Active = true;
+                Text = "";
+                FontFace = Library:Face( false );
+                TextSize = Library.TextSize;
+                TextStrokeTransparency = 1;
+                AutomaticSize = Enum.AutomaticSize.X;
+                Size = off( 0, 16 );
+                AnchorPoint = atRight and vec2( 1, 0.5 ) or vec2( 0, 0.5 );
+                Position = off( x, cy );
+                TextColor3 = rgb( 255, 255, 255 );
+                ZIndex = 8;
+            } )
+
+            local Button = Items.Button
+
+            Library:Stroke( Button )
+
+            Button.MouseEnter:Connect( function( ) hovering = true end )
+            Button.MouseLeave:Connect( function( ) hovering = false end )
+
+            Library:Anim( Button, 0, function( ) return ( hovering or listening ) and 1 or 0 end, function( v )
+                Button.TextColor3 = Library:Ink( 0 ):Lerp( Library:Ink( 1 ), v )
+            end )
+
+            local KeyMap = {
+                Insert = "ins"; Delete = "del"; PageUp = "pgup"; PageDown = "pgdn"; Return = "enter";
+                Backspace = "back"; CapsLock = "caps"; Escape = "esc"; LeftShift = "lshift"; RightShift = "rshift";
+                LeftControl = "lctrl"; RightControl = "rctrl"; LeftAlt = "lalt"; RightAlt = "ralt"; Space = "space";
+                Tab = "tab"; Home = "home"; End = "end"; Unknown = "-"; MouseButton1 = "lmb"; MouseButton2 = "rmb"; MouseButton3 = "mmb";
+            }
+
+            function Cfg.KeyName( )
+                return Cfg.Key and ( KeyMap[Cfg.Key.Name] or string.lower( Cfg.Key.Name ) ) or "-"
+            end
+
+            function Cfg.ModeName( ) return ModeNames[Cfg.Mode + 1] end
+
+            local function show( )
+                Button.Text = listening and "<...>" or ( "<" .. Cfg.KeyName( ) .. ">" )
+            end
+
+            function Cfg.Set( key )
+                Cfg.Key = key
+                Flags[Cfg.Flag .. " / Key"] = key
+                show( )
+            end
+
+            function Cfg.SetState( value )
+                if Cfg.State == value then return end
+
+                Cfg.State = value
+                Flags[Cfg.Flag] = value
+                Cfg.Callback( value )
+            end
+
+            function Cfg.Get( ) return Cfg.Key end
+
+            local function closePopup( )
+                if popup then
+                    popup:Destroy( )
+                    popup = nil
+                end
+            end
+
+            local function openPopup( )
+                Library:Temporary( function( )
+                    local names = { "Toggle", "Hold", "Always", "Unbind" }
+                    local w, ph = 70, #names * 18 + 8
+                    local view = Library.Overlay.AbsoluteSize
+                    local ap = Button.AbsolutePosition - Library.Overlay.AbsolutePosition
+                    local px = ap.X + Button.AbsoluteSize.X + 4
+
+                    if px + w > view.X - 4 then px = ap.X - w - 4 end
+
+                    popup = Library:Bevel( Library.Overlay, floor( px ), floor( clamp( ap.Y + Button.AbsoluteSize.Y / 2 - ph / 2, 4, view.Y - ph - 4 ) ), w, ph )
+                    popup.ZIndex = 105
+                    popup.Active = true
+
+                    for idx, name in names do
+                        local hv = false
+
+                        local item = Library:Create( "TextButton", {
+                            Parent = popup;
+                            BackgroundTransparency = 1;
+                            BorderSizePixel = 0;
+                            AutoButtonColor = false;
+                            Active = true;
+                            Position = off( 4, 4 + ( idx - 1 ) * 18 );
+                            Size = off( w - 8, 18 );
+                            Text = name;
+                            TextSize = Library.TextSize;
+                            FontFace = Library:Face( false );
+                            TextStrokeTransparency = 1;
+                            TextColor3 = rgb( 255, 255, 255 );
+                            ZIndex = 106;
+                        } )
+
+                        Library:Stroke( item )
+
+                        local function style( )
+                            local on = idx <= 3 and Cfg.Mode == idx - 1
+
+                            item.FontFace = Library:Face( on )
+                            item.TextColor3 = on and Library:Tint( 0 ) or ( hv and Library:Ink( 1 ) or Library:Ink( 0 ) )
+                        end
+
+                        style( )
+
+                        item.MouseEnter:Connect( function( ) hv = true; style( ) end )
+                        item.MouseLeave:Connect( function( ) hv = false; style( ) end )
+
+                        item.InputBegan:Connect( function( input )
+                            if not Library:IsPress( input ) then return end
+
+                            if idx == 4 then
+                                Cfg.Set( nil )
+                            else
+                                Cfg.Mode = idx - 1
+
+                                if Cfg.Mode == 2 then Cfg.SetState( true ) end
+                            end
+
+                            Library:CloseActive( )
+                        end )
+                    end
+                end )
+            end
+
+            Button.MouseButton2Click:Connect( function( )
+                if popup then
+                    Library:CloseActive( )
+                    return
+                end
+
+                openPopup( )
+                Library:OpenActive( closePopup, 105 )
+            end )
+
+            Button.MouseButton1Click:Connect( function( )
+                if listening then return end
+
+                Library:CloseActive( )
+                listening = true
+                show( )
+
+                local connection
+
+                connection = InputService.InputBegan:Connect( function( input )
+                    local kind = input.UserInputType
+
+                    if kind == Enum.UserInputType.Keyboard then
+                        Cfg.Set( input.KeyCode ~= Enum.KeyCode.Escape and input.KeyCode or nil )
+                    elseif kind == Enum.UserInputType.MouseButton1 or kind == Enum.UserInputType.MouseButton2 or kind == Enum.UserInputType.MouseButton3 then
+                        Cfg.Set( kind )
+                    else
+                        return
+                    end
+
+                    listening = false
+                    connection:Disconnect( )
+                    show( )
+                end )
+            end )
+
+            Library:Connection( InputService.InputBegan, function( input, processed )
+                if listening or not Cfg.Key then return end
+                if processed and input.UserInputType == Enum.UserInputType.Keyboard then return end
+
+                if input.KeyCode == Cfg.Key or input.UserInputType == Cfg.Key then
+                    if Cfg.Mode == 0 then
+                        Cfg.SetState( not Cfg.State )
+                    elseif Cfg.Mode == 1 then
+                        Cfg.SetState( true )
+                    end
+                end
+            end )
+
+            Library:Connection( InputService.InputEnded, function( input )
+                if listening or not Cfg.Key or Cfg.Mode ~= 1 then return end
+
+                if input.KeyCode == Cfg.Key or input.UserInputType == Cfg.Key then
+                    Cfg.SetState( false )
+                end
+            end )
+
+            Flags[Cfg.Flag] = Cfg.State
+            Flags[Cfg.Flag .. " / Key"] = Cfg.Key
+            ConfigFlags[Cfg.Flag] = Cfg.SetState
+            ConfigFlags[Cfg.Flag .. " / Key"] = Cfg.Set
+
+            insert( Library.Keybinds, Cfg )
+
+            show( )
+            return setmetatable( Cfg, Library )
+        end
+
+        ---@class KeybindProps
+        ---@field Name string? Text (only when used directly in a section)
+        ---@field Flag string? Key in Library.Flags
+        ---@field Default EnumItem? Initial key
+        ---@field Mode "Toggle"|"Hold"|"Always"?
+        ---@field State boolean? Initial state
+        ---@field Callback fun(state: boolean)?
+        function Library:Keybind( properties )
+            if self.Items.Elements then
+                local Row = Library:Row( self, 18 )
+
+                Library:Text( Row, 0, 9, properties.Name or "Keybind", "text_color", false, 16 )
+
+                local Cfg = Library:MakeKeybind( Row, self.Width - 1, 9, properties, true )
+
+                Cfg.Items.Row = Row
+                return Cfg
+            end
+
+            return Library:MakeKeybind( self.Items.Row, self.KeyX, 9, properties, self.KeyRight, self.Name )
+        end
+    --
+
+    -- Keybind list
+        ---@class KeybindListProps
+        ---@field Title string? Default "keybinds"
+        ---@field Width number? Default 150
+        ---@field Position Vector2? Default (14, 260)
+        ---@field Open boolean? Default true
+        function Library:KeybindList( properties )
+            properties = properties or { }
+
+            local Cfg = {
+                Title = properties.Title or "keybinds";
+                Width = properties.Width or 240;
+                Visible = properties.Open ~= false;
+                Rows = { };
+                Items = { };
+            }
+
+            local Items = Cfg.Items
+            local W = Cfg.Width
+            local pos = properties.Position or vec2( 14, 260 )
+            local rowH, top = 20, 26
+            local title = Cfg.Title
+            local startX = floor( ( W - #title * 8 ) / 2 )
+            local chars = { }
+            local last = ""
+
+            -- Same frame as the main window: background, ring and the gradient header line
+            Items.Frame = Library:Create( "Frame", {
+                Parent = Library.Items; BorderSizePixel = 0; Active = true; ZIndex = 2;
+                Position = off( pos.X, pos.Y ); Size = off( W, top ); Visible = Cfg.Visible;
+                BackgroundColor3 = themes.preset.background;
+            } ); Library:Themify( Items.Frame, "background", "BackgroundColor3" )
+
+            Library:Ring( Items.Frame )
+            Library:HeaderLine( Items.Frame, 1, 1, W - 1, 2 )
+
+            -- Animated title, like the window title
+            for i = 1, #title do
+                local label = Library:Create( "TextLabel", {
+                    Parent = Items.Frame; BackgroundTransparency = 1; BorderSizePixel = 0;
+                    Position = off( startX + ( i - 1 ) * 8, 5 ); Size = off( 8, 16 );
+                    FontFace = Library:Face( true ); TextSize = Library.TextSize; Text = string.sub( title, i, i );
+                    TextXAlignment = Enum.TextXAlignment.Center; TextYAlignment = Enum.TextYAlignment.Center;
+                    TextStrokeTransparency = 1; TextColor3 = rgb( 255, 255, 255 );
+                } )
+
+                Library:Stroke( label )
+                Library:Skin( function( ) label.TextColor3 = Library:Tint( 0 ) end )
+                chars[i] = label
+            end
+
+            Library:DragFrame( Library:Hit( Items.Frame, 0, 0, W, top ), Items.Frame )
+
+            -- List field (same field + ring as the list boxes)
+            Items.Field = Library:Rect( Items.Frame, off( 8, top + 2 ), off( W - 16, 8 ), "field" )
+            Items.Field.Visible = false
+
+            Library:Ring( Items.Field )
+
+            -- Recolor the rich text when the theme changes
+            Library:Skin( function( ) last = "" end )
+
+            local function escape( text )
+                return ( string.gsub( string.gsub( string.gsub( text, "&", "&amp;" ), "<", "&lt;" ), ">", "&gt;" ) )
+            end
+
+            local function row( i )
+                if not Cfg.Rows[i] then
+                    local cy = 4 + ( i - 1 ) * rowH + rowH / 2
+
+                    local left = Library:Text( Items.Field, 7, cy, "", "text_color", false, rowH )
+                    local right = Library:Text( Items.Field, W - 16 - 7, cy, "", nil, true, rowH )
+
+                    left.AutomaticSize = Enum.AutomaticSize.None
+                    left.Size = off( W - 16 - 14 - 44, rowH )
+                    left.TextTruncate = Enum.TextTruncate.AtEnd
+                    left.RichText = true
+                    right.AnchorPoint = vec2( 1, 0 )
+
+                    Library:Skin( function( ) right.TextColor3 = Library:Tint( 0 ) end )
+
+                    Cfg.Rows[i] = { left = left; right = right }
+                end
+
+                return Cfg.Rows[i]
+            end
+
+            Library:Connection( RunService.Heartbeat, function( )
+                if not Items.Frame.Visible then return end
+
+                local t = os.clock( )
+
+                for i, label in chars do
+                    local bump = math.sin( t * 5.5 - ( i - 1 ) * 0.75 )
+
+                    label.Position = off( startX + ( i - 1 ) * 8, 5 + ( bump > 0 and -floor( bump * 2.5 ) or 0 ) )
+                end
+
+                local active, signature = { }, ""
+
+                for _, kb in Library.Keybinds do
+                    if kb.State and kb.Items.Button:IsDescendantOf( Library.Items ) then
+                        insert( active, kb )
+                        signature ..= kb.Name .. "\1" .. kb.KeyName( ) .. "\1" .. kb.ModeName( ) .. "\2"
+                    end
+                end
+
+                if signature == last then return end
+
+                last = signature
+
+                local dim_hex = Library:Ink( -0.6 ):ToHex( )
+
+                for i, kb in active do
+                    local r = row( i )
+
+                    r.left.Text = "<font color=\"#" .. dim_hex .. "\">[ " .. kb.ModeName( ) .. " ]</font>  " .. escape( kb.Name )
+                    r.right.Text = string.upper( kb.KeyName( ) )
+                    r.left.Visible, r.right.Visible = true, true
+                end
+
+                for i = #active + 1, #Cfg.Rows do
+                    Cfg.Rows[i].left.Visible, Cfg.Rows[i].right.Visible = false, false
+                end
+
+                Items.Field.Visible = #active > 0
+                Items.Field.Size = off( W - 16, 8 + #active * rowH )
+                Items.Frame.Size = off( W, #active > 0 and ( top + 2 + 8 + #active * rowH + 8 ) or top )
+            end )
+
+            function Cfg.SetVisible( on )
+                Cfg.Visible = on
+                Items.Frame.Visible = on
+            end
+
+            function Cfg.Toggle( ) Cfg.SetVisible( not Cfg.Visible ) end
+
+            return setmetatable( Cfg, Library )
+        end
+    --
+
+    -- Colorpicker
+        function Library:MakePicker( parent, x, y, properties )
+            local Cfg = {
+                Flag = properties.Flag or properties.Name or "Colorpicker";
+                Color = properties.Default or rgb( 255, 255, 255 );
+                Alpha = properties.Alpha or 1;
+                Callback = properties.Callback or function( ) end;
+                Items = { };
+            }
+
+            local Items = Cfg.Items
+            local h, s, v = Cfg.Color:ToHSV( )
+            local Fx = { rainbow = false; fade = false; shade = false; rbSpeed = 1; fadeSpeed = 1; shSpeed = 1; fadeDir = 1; tS = -1; tV = -1 }
+            local PW, PH, isOpen, page = 196, 260, false, 0
+
+            -- The ring takes 3px on every side, so the real color area starts at 3
+            -- sv: 148x148 -> 142x142 | hue: 16x148 -> 10x142 | alpha: 176x16 -> 170x10
+            local SV_RANGE, HUE_RANGE, ALPHA_RANGE = 139, 138, 166
+
+            Items.Swatch = Library:Create( "Frame", {
+                Parent = parent; BackgroundTransparency = 1; BorderSizePixel = 0;
+                Position = off( x, y ); Size = off( 26, 16 );
+            } )
+
+            Items.Inner = Library:Create( "Frame", {
+                Parent = Items.Swatch; BackgroundTransparency = 1; BorderSizePixel = 0;
+                Position = off( 2, 2 ); Size = off( 22, 12 ); ClipsDescendants = true;
+            } )
+
+            for cx = 0, 5 do
+                for cy = 0, 2 do
+                    Library:Create( "Frame", {
+                        Parent = Items.Inner; BorderSizePixel = 0;
+                        Position = off( cx * 4, cy * 4 ); Size = off( 4, 4 );
+                        BackgroundColor3 = ( ( cx + cy ) % 2 == 0 ) and rgb( 100, 100, 100 ) or rgb( 50, 50, 50 );
+                    } )
+                end
+            end
+
+            Items.Cover = Library:Create( "Frame", {
+                Parent = Items.Inner; BorderSizePixel = 0;
+                Size = scale( 1, 1 ); BackgroundColor3 = rgb( 255, 255, 255 );
+            } )
+
+            Items.CoverGradient = Library:Create( "UIGradient", { Parent = Items.Cover; Rotation = 90 } )
+
+            Library:Ring( Items.Swatch )
+
+            local swatchHit = Library:Hit( Items.Swatch, 0, 0, 26, 16 )
+            local pop, page0, page1, svGradient, svCursor, hueB, hueW, alphaB, alphaW, alphaGradient
+            local rgbBoxes, hexBox, tabLabels, rbCheck, fadeCheck, shCheck
+
+            local function refresh( silent )
+                Cfg.Color = Color3.fromHSV( h, s, v )
+                Items.CoverGradient.Color = rgbseq( Cfg.Color, Cfg.Color:Lerp( Color3.new( 0, 0, 0 ), 0.3 ) )
+                Items.Cover.BackgroundTransparency = 1 - Cfg.Alpha
+
+                if pop then
+                    local comps = { Cfg.Color.R, Cfg.Color.G, Cfg.Color.B }
+
+                    svGradient.Color = rgbseq( rgb( 255, 255, 255 ), Color3.fromHSV( h, 1, 1 ) )
+                    alphaGradient.Color = rgbseq( Cfg.Color )
+
+                    svCursor.Position = off( 3 + floor( s * SV_RANGE ), 3 + floor( ( 1 - v ) * SV_RANGE ) )
+                    hueB.Position = off( -1, 3 + floor( h * HUE_RANGE ) )
+                    hueW.Position = off( 0, 4 + floor( h * HUE_RANGE ) )
+                    alphaB.Position = off( 3 + floor( Cfg.Alpha * ALPHA_RANGE ), -1 )
+                    alphaW.Position = off( 4 + floor( Cfg.Alpha * ALPHA_RANGE ), 0 )
+
+                    for i, box in rgbBoxes do
+                        if not box:IsFocused( ) then box.Text = tostring( floor( comps[i] * 255 + 0.5 ) ) end
+                    end
+
+                    if not hexBox:IsFocused( ) then hexBox.Text = "#" .. string.upper( Cfg.Color:ToHex( ) ) end
+                end
+
+                Flags[Cfg.Flag] = Cfg.Color
+                Flags[Cfg.Flag .. " / Alpha"] = Cfg.Alpha
+
+                if not silent then Cfg.Callback( Cfg.Color, Cfg.Alpha ) end
+            end
+
+            local function stopFx( rainbow, fade, shadeRnd )
+                if rainbow and Fx.rainbow then Fx.rainbow = false; rbCheck.Set( false, true ) end
+                if fade and Fx.fade then Fx.fade = false; fadeCheck.Set( false, true ) end
+
+                if shadeRnd and Fx.shade then
+                    Fx.shade, Fx.tS = false, -1
+                    shCheck.Set( false, true )
+                end
+            end
+
+            local function paintTabs( )
+                for n = 1, 2 do
+                    local on = ( n - 1 ) == page
+
+                    tabLabels[n].FontFace = Library:Face( on )
+                    tabLabels[n].TextColor3 = on and Library:Tint( 0 ) or Library:Ink( 0 )
+                end
+            end
+
+            local function selectPage( i )
+                page = i
+                page0.Visible = i == 0
+                page1.Visible = i == 1
+                paintTabs( )
+            end
+
+            local function build( )
+                pop = Library:Create( "Frame", {
+                    Parent = Library.Overlay; BorderSizePixel = 0; Size = off( PW, PH );
+                    Visible = false; Active = true; ClipsDescendants = true; ZIndex = 105;
+                    BackgroundColor3 = themes.preset.background;
+                } ); Library:Themify( pop, "background", "BackgroundColor3" )
+
+                tabLabels = { }
+
+                for n, name in { "Color", "Settings" } do
+                    local label = Library:Text( pop, 0, 13, name, nil, false, 16 )
+
+                    label.AutomaticSize = Enum.AutomaticSize.None
+                    label.Position = off( ( n - 1 ) * 98, 4 )
+                    label.Size = off( 98, 16 )
+                    label.TextXAlignment = Enum.TextXAlignment.Center
+                    tabLabels[n] = label
+
+                    Library:Hit( pop, ( n - 1 ) * 98, 0, 98, 24 ).MouseButton1Click:Connect( function( ) selectPage( n - 1 ) end )
+                end
+
+                Library:Skin( paintTabs )
+
+                page0 = Library:Create( "Frame", {
+                    Parent = pop; BackgroundTransparency = 1; BorderSizePixel = 0;
+                    Position = off( 10, 31 ); Size = off( 176, 223 );
+                } )
+
+                local sv = Library:Create( "Frame", {
+                    Parent = page0; BorderSizePixel = 0; BackgroundColor3 = rgb( 255, 255, 255 ); Size = off( 148, 148 );
+                } )
+
+                svGradient = Library:Create( "UIGradient", { Parent = sv } )
+
+                local blackOverlay = Library:Create( "Frame", {
+                    Parent = sv; BorderSizePixel = 0; BackgroundColor3 = Color3.new( 0, 0, 0 ); Size = scale( 1, 1 );
+                } )
+
+                Library:Create( "UIGradient", { Parent = blackOverlay; Rotation = 90; Transparency = NumberSequence.new( 1, 0 ) } )
+                Library:Ring( sv )
+
+                svCursor = Library:Create( "Frame", {
+                    Parent = sv; BackgroundColor3 = rgb( 255, 255, 255 ); BorderSizePixel = 0;
+                    Size = off( 3, 3 ); ZIndex = 6;
+                } )
+
+                Library:Create( "UICorner", { Parent = svCursor; CornerRadius = dim( 0, 2 ) } )
+                Library:Create( "UIStroke", { Parent = svCursor; Color = rgb( 0, 0, 0 ); Thickness = 1; ApplyStrokeMode = Enum.ApplyStrokeMode.Border } )
+
+                Library:Draggify( Library:Hit( sv, 0, 0, 148, 148 ), function( p )
+                    s = clamp( ( p.X - sv.AbsolutePosition.X - 4.5 ) / SV_RANGE, 0, 1 )
+                    v = 1 - clamp( ( p.Y - sv.AbsolutePosition.Y - 4.5 ) / SV_RANGE, 0, 1 )
+                    stopFx( true, false, true )
+                    refresh( )
+                end )
+
+                local hueBar = Library:Create( "Frame", {
+                    Parent = page0; BorderSizePixel = 0; BackgroundColor3 = rgb( 255, 255, 255 );
+                    Position = off( 160, 0 ); Size = off( 16, 148 );
+                } )
+
+                local keys = { }
+
+                for n = 0, 6 do
+                    insert( keys, rgbkey( n / 6, Color3.fromHSV( ( n / 6 ) % 1, 1, 1 ) ) )
+                end
+
+                Library:Create( "UIGradient", { Parent = hueBar; Rotation = 90; Color = rgbseq( keys ) } )
+                Library:Ring( hueBar )
+
+                hueB = Library:Create( "Frame", { Parent = hueBar; BorderSizePixel = 0; BackgroundColor3 = Color3.new( 0, 0, 0 ); Size = off( 18, 4 ); ZIndex = 6 } )
+                hueW = Library:Create( "Frame", { Parent = hueBar; BorderSizePixel = 0; BackgroundColor3 = rgb( 255, 255, 255 ); Size = off( 16, 2 ); ZIndex = 7 } )
+
+                Library:Draggify( Library:Hit( hueBar, 0, 0, 16, 148 ), function( p )
+                    h = clamp( ( p.Y - hueBar.AbsolutePosition.Y - 5 ) / HUE_RANGE, 0, 1 )
+                    stopFx( true, false, false )
+                    refresh( )
+                end )
+
+                local alphaBar = Library:Create( "Frame", {
+                    Parent = page0; BorderSizePixel = 0; Position = off( 0, 155 ); Size = off( 176, 16 );
+                    BackgroundColor3 = themes.preset.field;
+                } ); Library:Themify( alphaBar, "field", "BackgroundColor3" )
+
+                local alphaOverlay = Library:Create( "Frame", {
+                    Parent = alphaBar; BorderSizePixel = 0; BackgroundColor3 = rgb( 255, 255, 255 ); Size = scale( 1, 1 );
+                } )
+
+                alphaGradient = Library:Create( "UIGradient", { Parent = alphaOverlay; Transparency = NumberSequence.new( 1, 0 ) } )
+                Library:Ring( alphaBar )
+
+                alphaB = Library:Create( "Frame", { Parent = alphaBar; BorderSizePixel = 0; BackgroundColor3 = Color3.new( 0, 0, 0 ); Size = off( 4, 18 ); ZIndex = 6 } )
+                alphaW = Library:Create( "Frame", { Parent = alphaBar; BorderSizePixel = 0; BackgroundColor3 = rgb( 255, 255, 255 ); Size = off( 2, 16 ); ZIndex = 7 } )
+
+                Library:Draggify( Library:Hit( alphaBar, 0, 0, 176, 16 ), function( p )
+                    Cfg.Alpha = clamp( ( p.X - alphaBar.AbsolutePosition.X - 5 ) / ALPHA_RANGE, 0, 1 )
+                    stopFx( false, true, false )
+                    refresh( )
+                end )
+
+                rgbBoxes = { }
+
+                for i, hint in { "R", "G", "B" } do
+                    local box = Library:InputBox( page0, ( i - 1 ) * 60, 177, 56, 20, hint, "0" )
+
+                    rgbBoxes[i] = box
+
+                    box:GetPropertyChangedSignal( "Text" ):Connect( function( )
+                        local n = box:IsFocused( ) and tonumber( box.Text )
+
+                        if not n then return end
+
+                        local comps = { Cfg.Color.R, Cfg.Color.G, Cfg.Color.B }
+
+                        comps[i] = clamp( floor( n ), 0, 255 ) / 255
+                        h, s, v = Color3.new( comps[1], comps[2], comps[3] ):ToHSV( )
+                        stopFx( true, false, true )
+                        refresh( )
+                    end )
+
+                    box.FocusLost:Connect( function( ) refresh( true ) end )
+                end
+
+                hexBox = Library:InputBox( page0, 0, 201, 176, 20, "Hex", "#FFFFFF" )
+
+                hexBox:GetPropertyChangedSignal( "Text" ):Connect( function( )
+                    if not hexBox:IsFocused( ) then return end
+
+                    local clean = string.gsub( hexBox.Text, "[^%x]", "" )
+
+                    if #clean == 3 then clean = string.gsub( clean, "(%x)", "%1%1" ) end
+                    if #clean ~= 6 then return end
+
+                    local ok, color = pcall( Color3.fromHex, clean )
+
+                    if not ok then return end
+
+                    h, s, v = color:ToHSV( )
+                    stopFx( true, false, true )
+                    refresh( )
+                end )
+
+                hexBox.FocusLost:Connect( function( ) refresh( true ) end )
+
+                page1 = Library:Create( "Frame", {
+                    Parent = pop; BackgroundTransparency = 1; BorderSizePixel = 0;
+                    Position = off( 10, 31 ); Size = off( 176, 223 ); Visible = false;
+                } )
+
+                local holder = Library:Create( "Frame", { Parent = page1; BackgroundTransparency = 1; BorderSizePixel = 0; Size = scale( 1, 1 ) } )
+
+                Library:Create( "UIListLayout", { Parent = holder; Padding = dim( 0, 5 ); SortOrder = Enum.SortOrder.LayoutOrder } )
+
+                local Settings = setmetatable( { Items = { Elements = holder }; Width = 176; Keep = true }, Library )
+
+                rbCheck = Settings:Toggle( { Name = "Rainbow"; Flag = Cfg.Flag .. " / Rainbow"; Callback = function( on ) Fx.rainbow = on end } )
+                Settings:Slider( { Name = "Rainbow Speed"; Flag = Cfg.Flag .. " / Rainbow Speed"; Min = 0; Max = 10; Default = 1; Callback = function( n ) Fx.rbSpeed = n end } )
+                fadeCheck = Settings:Toggle( { Name = "Transparency"; Flag = Cfg.Flag .. " / Transparency"; Callback = function( on ) Fx.fade = on end } )
+                Settings:Slider( { Name = "Transparency Speed"; Flag = Cfg.Flag .. " / Transparency Speed"; Min = 0; Max = 10; Default = 1; Callback = function( n ) Fx.fadeSpeed = n end } )
+                shCheck = Settings:Toggle( { Name = "Shade Random"; Flag = Cfg.Flag .. " / Shade Random"; Callback = function( on ) Fx.shade, Fx.tS = on, -1 end } )
+                Settings:Slider( { Name = "Shade Random Speed"; Flag = Cfg.Flag .. " / Shade Random Speed"; Min = 0; Max = 10; Default = 1; Callback = function( n ) Fx.shSpeed = n end } )
+
+                Library:Ring( pop )
+                selectPage( 0 )
+            end
+
+            local function close( )
+                if not pop then return end
+
+                isOpen = false
+
+                local tween = TweenService:Create( pop, TweenInfo.new( 0.1, Enum.EasingStyle.Quad, Enum.EasingDirection.In ), { Size = off( PW, 0 ) } )
+
+                tween.Completed:Connect( function( )
+                    if not isOpen then pop.Visible = false end
+                end )
+
+                tween:Play( )
+            end
+
+            swatchHit.MouseButton1Click:Connect( function( )
+                if isOpen then return end
+                if not pop then build( ) end
+
+                local view = Library.Overlay.AbsoluteSize
+                local ap = Items.Swatch.AbsolutePosition - Library.Overlay.AbsolutePosition
+                local flip = ap.Y + 18 + PH > view.Y - 6
+
+                pop.AnchorPoint = flip and vec2( 0, 1 ) or vec2( 0, 0 )
+                pop.Position = off( floor( clamp( ap.X, 6, view.X - PW - 6 ) ), floor( flip and ( ap.Y - 2 ) or ( ap.Y + 18 ) ) )
+                pop.Size = off( PW, 0 )
+                pop.Visible = true
+                isOpen = true
+
+                refresh( true )
+                TweenService:Create( pop, TweenInfo.new( 0.16, Enum.EasingStyle.Quad, Enum.EasingDirection.Out ), { Size = off( PW, PH ) } ):Play( )
+                Library:OpenActive( close, 105 )
+            end )
+
+            Library:Connection( RunService.Heartbeat, function( dt )
+                local dirty = false
+
+                if Fx.rainbow then
+                    h = ( h + dt * Fx.rbSpeed * 0.15 ) % 1
+                    dirty = true
+                end
+
+                if Fx.shade then
+                    if Fx.tS < 0 then Fx.tS, Fx.tV = s, v end
+
+                    if ( Fx.tS - s ) ^ 2 + ( Fx.tV - v ) ^ 2 < 0.0004 then
+                        Fx.tS, Fx.tV = math.random( ), math.random( )
+                    end
+
+                    local k = clamp( dt * Fx.shSpeed * 2, 0, 1 )
+
+                    s += ( Fx.tS - s ) * k
+                    v += ( Fx.tV - v ) * k
+                    dirty = true
+                end
+
+                if Fx.fade then
+                    Cfg.Alpha += Fx.fadeDir * dt * Fx.fadeSpeed * 0.15
+
+                    if Cfg.Alpha >= 1 then
+                        Cfg.Alpha, Fx.fadeDir = 1, -1
+                    elseif Cfg.Alpha <= 0 then
+                        Cfg.Alpha, Fx.fadeDir = 0, 1
+                    end
+
+                    dirty = true
+                end
+
+                if dirty then refresh( ) end
+            end )
+
+            function Cfg.Set( color, alpha, silent )
+                h, s, v = color:ToHSV( )
+
+                if alpha then Cfg.Alpha = alpha end
+
+                refresh( silent )
+            end
+
+            function Cfg.Get( ) return Cfg.Color, Cfg.Alpha end
+
+            refresh( true )
+            ConfigFlags[Cfg.Flag] = function( color ) Cfg.Set( color ) end
+            ConfigFlags[Cfg.Flag .. " / Alpha"] = function( alpha ) Cfg.Set( Cfg.Color, alpha ) end
+
+            return setmetatable( Cfg, Library )
+        end
+
+        ---@class ColorpickerProps
+        ---@field Name string? Text (only when used directly in a section)
+        ---@field Flag string? Key in Library.Flags
+        ---@field Default Color3? Initial color
+        ---@field Alpha number? Initial opacity (0-1)
+        ---@field Callback fun(color: Color3, alpha: number)?
+        function Library:Colorpicker( properties )
+            if self.Items.Elements then
+                local Row = Library:Row( self, 18 )
+
+                Library:Text( Row, 0, 9, properties.Name or "Color", "text_color", false, 16 )
+
+                local Cfg = Library:MakePicker( Row, self.Width - 26, 1, properties )
+
+                Cfg.Items.Row = Row
+                return Cfg
+            end
+
+            self.Picks += 1
+            return Library:MakePicker( self.Items.Row, self.Width - 26 - ( self.Picks - 1 ) * 30, 1, properties )
+        end
+    --
+
+    -- Slider
+        ---@class SliderProps
+        ---@field Name string Text above the bar
+        ---@field Flag string? Key in Library.Flags (default: Name)
+        ---@field Min number? Default 0
+        ---@field Max number? Default 100
+        ---@field Default number? Initial value (Slider)
+        ---@field DefaultMin number? Initial low value (RangeSlider)
+        ---@field DefaultMax number? Initial high value (RangeSlider)
+        ---@field Decimals number? Decimal places
+        ---@field Step number? Rounding step
+        ---@field Suffix string? Text after the value
+        ---@field Callback fun(...)? Slider: (value). RangeSlider: (low, high)
+        function Library:MakeSlider( properties, range )
+            local Cfg = {
+                Name = properties.Name or "Slider";
+                Flag = properties.Flag or properties.Name or "Slider";
+                Callback = properties.Callback or function( ) end;
+                Items = { };
+            }
+
+            local Items = Cfg.Items
+            local W, Keep = self.Width, self.Keep
+            local min, max = properties.Min or 0, properties.Max or 100
+            local fmtStr = "%." .. ( properties.Decimals or ( range and 0 or 1 ) ) .. "f"
+            local step = ( max - min ) >= 10 and 1 or 0.1
+
+            local function fix( n )
+                n = clamp( n, min, max )
+
+                if properties.Step then
+                    n = math.floor( ( n - min ) / properties.Step + 0.5 ) * properties.Step + min
+                end
+
+                return tonumber( string.format( fmtStr, clamp( n, min, max ) ) )
+            end
+
+            local a, b = min, fix( properties.Default or min )
+
+            if range then
+                a, b = fix( properties.DefaultMin or min ), fix( properties.DefaultMax or max )
+            end
+
+            local function fmt( n ) return string.format( fmtStr, n ) end
+            local function ratio( n ) return ( n - min ) / math.max( max - min, 1e-9 ) end
+
+            Items.Row = Library:Row( self, 38 )
+            Items.Name = Library:Text( Items.Row, 0, 7, Cfg.Name, nil, false, 14 )
+
+            local mW, pW = Library:Measure( "-", true ), Library:Measure( "+", true )
+
+            Items.Minus = Library:Text( Items.Row, 2, 24, "-", nil, true, 14 )
+            Items.Plus = Library:Text( Items.Row, W - pW - 2, 24, "+", nil, true, 14 )
+
+            local trackX, trackW, trackH = mW + 10, W - mW - pW - 20, 14
+
+            Items.Track = Library:Bevel( Items.Row, trackX, 18, trackW, trackH )
+
+            local innerW = trackW - 4
+
+            Items.Fill = Library:Create( "Frame", {
+                Parent = Items.Track; BorderSizePixel = 0; BackgroundColor3 = rgb( 255, 255, 255 );
+                Position = off( 2, 2 ); Size = off( 0, trackH - 4 );
+            } )
+
+            local fillGradient = Library:Create( "UIGradient", { Parent = Items.Fill; Rotation = 90 } )
+
+            Library:Skin( function( ) fillGradient.Color = rgbseq( Library:Tint( 0 ), Library:Tint( -1 ) ) end )
+
+            -- Same box as the track (y 18, height 14) so the value sits exactly in the center
+            Items.Value = Library:Text( Items.Row, 0, 25, "", "text_color", true, trackH )
+            Items.Value.ZIndex = 9
+            Items.Value.AutomaticSize = Enum.AutomaticSize.None
+            Items.Value.Position = off( trackX, 18 )
+            Items.Value.Size = off( trackW, trackH )
+            Items.Value.TextXAlignment = Enum.TextXAlignment.Center
+            Items.Value.TextYAlignment = Enum.TextYAlignment.Center
+
+            local v0, v1 = ratio( a ), ratio( b )
+
+            local function draw( )
+                local x0, x1 = floor( innerW * v0 + 0.5 ), floor( innerW * v1 + 0.5 )
+
+                Items.Fill.Position = off( 2 + x0, 2 )
+                Items.Fill.Size = off( math.max( x1 - x0, 0 ), trackH - 4 )
+                Items.Value.Text = range and ( fmt( a ) .. " - " .. fmt( b ) ) or ( fmt( b ) .. ( properties.Suffix or "" ) )
+            end
+
+            if range then
+                Library:Anim( Items.Track, v0, function( ) return ratio( a ) end, function( v ) v0 = v; draw( ) end )
+            end
+
+            Library:Anim( Items.Track, v1, function( ) return ratio( b ) end, function( v ) v1 = v; draw( ) end )
+
+            local trackHit = Library:Hit( Items.Row, trackX, 18, trackW, trackH )
+            local minusHit = Library:Hit( Items.Row, 0, 16, trackX, 16 )
+            local plusHit = Library:Hit( Items.Row, trackX + trackW, 16, W - trackX - trackW, 16 )
+            local st, sm, sp = Library:Hovering( trackHit ), Library:Hovering( minusHit ), Library:Hovering( plusHit )
+
+            Library:Anim( Items.Name, 0, function( ) return ( st.v or st.held or sm.v or sp.v ) and 1 or 0 end, function( v )
+                local color = Library:Ink( -0.6 ):Lerp( Library:Ink( 1 ), v )
+
+                Items.Name.TextColor3 = color
+                Items.Minus.TextColor3 = sm.v and Library:Tint( 0 ) or color
+                Items.Plus.TextColor3 = sp.v and Library:Tint( 0 ) or color
+            end )
+
+            local function update( silent )
+                Cfg.Value, Cfg.Low = b, a
+                Flags[Cfg.Flag] = range and { a, b } or b
+
+                if silent then return end
+
+                if range then Cfg.Callback( a, b ) else Cfg.Callback( b ) end
+            end
+
+            local grab
+
+            Library:Draggify( trackHit, function( p )
+                local n = fix( min + clamp( ( p.X - Items.Track.AbsolutePosition.X ) / trackW, 0, 1 ) * ( max - min ) )
+
+                if range then
+                    grab = grab or ( ( math.abs( n - a ) <= math.abs( n - b ) ) and 0 or 1 )
+
+                    if grab == 0 then a = math.min( n, b ) else b = math.max( n, a ) end
+                else
+                    b = n
+                end
+
+                update( )
+            end, function( )
+                grab = nil
+
+                if not Keep then Library:CloseActive( ) end
+            end )
+
+            minusHit.MouseButton1Click:Connect( function( )
+                if range then a = fix( clamp( a - step, min, b ) ) else b = fix( b - step ) end
+
+                update( )
+            end )
+
+            plusHit.MouseButton1Click:Connect( function( )
+                if range then b = fix( clamp( b + step, a, max ) ) else b = fix( b + step ) end
+
+                update( )
+            end )
+
+            function Cfg.Set( x, y, silent )
+                if range then
+                    a, b = fix( math.min( x, y ) ), fix( math.max( x, y ) )
+                else
+                    b = fix( x )
+                end
+
+                update( silent )
+            end
+
+            function Cfg.Get( )
+                if range then return a, b end
+
+                return b
+            end
+
+            function Cfg.SetVisible( on ) Items.Row.Visible = on end
+
+            draw( )
+            update( true )
+
+            if range then
+                ConfigFlags[Cfg.Flag] = function( value ) Cfg.Set( value[1], value[2] ) end
+            else
+                ConfigFlags[Cfg.Flag] = function( value ) Cfg.Set( value ) end
+            end
+
+            return setmetatable( Cfg, Library )
+        end
+
+        function Library:Slider( properties ) return Library.MakeSlider( self, properties, false ) end
+        function Library:RangeSlider( properties ) return Library.MakeSlider( self, properties, true ) end
+    --
+
+    -- Combo / MultiCombo / Dropdown
+        ---@class ComboProps
+        ---@field Name string Text above the box
+        ---@field Flag string? Key in Library.Flags (default: Name)
+        ---@field Options string[] List of options
+        ---@field Default string|string[]? Selected (string for Combo, list for MultiCombo)
+        ---@field Callback fun(value: string|string[])?
+        function Library:MakeCombo( properties, multi )
+            local Cfg = {
+                Name = properties.Name or "Combo";
+                Flag = properties.Flag or properties.Name or "Combo";
+                Callback = properties.Callback or function( ) end;
+                Options = properties.Options or { };
+                Value = nil;
+                Items = { };
+            }
+
+            local Items = Cfg.Items
+            local W = self.Width
+            local nested = self.Keep
+            local z = nested and 110 or 105
+            local selected = { }
+            local isOpen, popup = false, nil
+
+            Items.Row = Library:Row( self, 40 )
+            Items.Name = Library:Text( Items.Row, 0, 7, Cfg.Name, nil, false, 14 )
+
+            local box, gradient = Library:Bevel( Items.Row, 0, 19, W, 20, true )
+
+            Items.Preview = Library:Text( box, 6, 12, "", "text_color", false, 16 )
+            Items.Preview.AutomaticSize = Enum.AutomaticSize.None
+            Items.Preview.Position = off( 6, 2 )
+            Items.Preview.Size = off( W - 28, 16 )
+            Items.Preview.TextTruncate = Enum.TextTruncate.AtEnd
+
+            Library:Rect( box, off( W - 20, 0 ), off( 1, 20 ), rgb( 0, 0, 0 ) )
+            Library:Rect( box, off( W - 19, 1 ), off( 1, 18 ), "inline" )
+
+            local cx, cy = W - 10, 10
+
+            Library:Rect( box, off( cx - 4, cy - 1 ), off( 9, 3 ), rgb( 0, 0, 0 ) )
+
+            local vb = Library:Rect( box, off( cx - 1, cy - 4 ), off( 3, 9 ), rgb( 0, 0, 0 ) )
+
+            Library:Rect( box, off( cx - 3, cy ), off( 7, 1 ), "text_dim" )
+
+            local vd = Library:Rect( box, off( cx, cy - 3 ), off( 1, 7 ), "text_dim" )
+            local click = Library:Hit( Items.Row, 0, 19, W, 20 )
+            local state = Library:Hovering( click )
+
+            Library:Anim( box, 0, function( ) return ( state.v or isOpen ) and 1 or 0 end, function( v )
+                gradient.Color = rgbseq( Library:Shade( 2 + 0.37 * v ), Library:Shade( 0.32 * v ) )
+                Items.Name.TextColor3 = Library:Ink( -0.6 ):Lerp( Library:Ink( 1 ), v )
+            end )
+
+            local function current( )
+                if not multi then return Cfg.Value end
+
+                local picked = { }
+
+                for _, name in Cfg.Options do
+                    if selected[name] then insert( picked, name ) end
+                end
+
+                return picked
+            end
+
+            local function commit( silent )
+                if multi then
+                    local picked = current( )
+
+                    Items.Preview.Text = #picked > 0 and table.concat( picked, ", " ) or "-"
+                else
+                    Items.Preview.Text = Cfg.Value ~= nil and tostring( Cfg.Value ) or "-"
+                end
+
+                Flags[Cfg.Flag] = current( )
+
+                if not silent then Cfg.Callback( current( ) ) end
+            end
+
+            local function dismiss( )
+                if nested then Library:CloseTop( ) else Library:CloseActive( ) end
+            end
+
+            local function close( )
+                local p = popup
+
+                popup, isOpen = nil, false
+                vb.Visible, vd.Visible = true, true
+
+                if not p then return end
+
+                local tween = TweenService:Create( p, TweenInfo.new( 0.1, Enum.EasingStyle.Quad, Enum.EasingDirection.In ), { Size = off( W, 0 ) } )
+
+                tween.Completed:Connect( function( ) p:Destroy( ) end )
+                tween:Play( )
+            end
+
+            local function open( )
+                Library:Temporary( function( )
+                    local vis = math.min( #Cfg.Options, 10 )
+                    local search = ( not multi ) and #Cfg.Options > 8
+                    local ph = vis * 18 + 8 + ( search and 23 or 0 )
+                    local view = Library.Overlay.AbsoluteSize
+                    local ap = box.AbsolutePosition - Library.Overlay.AbsolutePosition
+                    local flip = ap.Y + 22 + ph > view.Y - 4
+                    local me = Library:Bevel( Library.Overlay, 0, 0, W, 0 )
+
+                    popup = me
+                    me.AnchorPoint = flip and vec2( 0, 1 ) or vec2( 0, 0 )
+                    me.Position = off( floor( ap.X ), floor( flip and ( ap.Y - 2 ) or ( ap.Y + 22 ) ) )
+                    me.ZIndex = z
+                    me.Active = true
+                    me.ClipsDescendants = true
+
+                    local list = Library:Create( "ScrollingFrame", {
+                        Parent = me; BackgroundTransparency = 1; BorderSizePixel = 0;
+                        Position = off( 4, search and 27 or 4 ); Size = off( W - 8, vis * 18 );
+                        CanvasSize = off( 0, 0 ); AutomaticCanvasSize = Enum.AutomaticSize.Y;
+                        ScrollBarThickness = 0; ScrollingDirection = Enum.ScrollingDirection.Y; ZIndex = 106;
+                    } )
+
+                    Library:Create( "UIListLayout", { Parent = list; SortOrder = Enum.SortOrder.LayoutOrder } )
+
+                    local buttons = { }
+
+                    for idx, opt in Cfg.Options do
+                        local hov = false
+
+                        local item = Library:Create( "TextButton", {
+                            Parent = list; BackgroundTransparency = 1; BorderSizePixel = 0;
+                            AutoButtonColor = false; Active = true; Size = off( W - 8, 18 );
+                            Text = opt; TextSize = Library.TextSize; FontFace = Library:Face( false );
+                            TextXAlignment = Enum.TextXAlignment.Center; TextYAlignment = Enum.TextYAlignment.Center; TextStrokeTransparency = 1;
+                            TextColor3 = rgb( 255, 255, 255 ); LayoutOrder = idx; ZIndex = 107;
+                        } )
+
+                        Library:Stroke( item )
+                        buttons[opt] = item
+
+                        local function target( )
+                            local on = multi and selected[opt] == true or Cfg.Value == opt
+
+                            return on and 2 or ( hov and 1 or 0 )
+                        end
+
+                        Library:Anim( item, target( ), target, function( val )
+                            item.TextColor3 = Library:Ink( 0 ):Lerp( Library:Ink( 1 ), math.min( val, 1 ) ):Lerp( Library:Tint( 0 ), math.max( val - 1, 0 ) )
+                        end )
+
+                        item.MouseEnter:Connect( function( ) hov = true end )
+                        item.MouseLeave:Connect( function( ) hov = false end )
+
+                        item.InputBegan:Connect( function( input )
+                            if not Library:IsPress( input ) then return end
+
+                            if multi then
+                                selected[opt] = not selected[opt] or nil
+                                commit( )
+                                return
+                            end
+
+                            Cfg.Value = opt
+                            commit( )
+
+                            if popup == me then dismiss( ) end
+                        end )
+                    end
+
+                    if search then
+                        local searchBox, searchRoot = Library:InputBox( me, 4, 4, W - 8, 20, "Search", "" )
+
+                        searchRoot.ZIndex = 107
+                        searchBox.ZIndex = 108
+
+                        searchBox:GetPropertyChangedSignal( "Text" ):Connect( function( )
+                            local q = string.lower( searchBox.Text )
+
+                            for opt, item in buttons do
+                                item.Visible = q == "" or string.find( string.lower( opt ), q, 1, true ) ~= nil
+                            end
+                        end )
+                    end
+
+                    local at = not multi and Cfg.Value ~= nil and table.find( Cfg.Options, Cfg.Value )
+
+                    if at then
+                        task.defer( function( ) list.CanvasPosition = vec2( 0, ( at - 1 ) * 18 ) end )
+                    end
+
+                    TweenService:Create( me, TweenInfo.new( 0.14, Enum.EasingStyle.Quad, Enum.EasingDirection.Out ), { Size = off( W, ph ) } ):Play( )
+                end )
+
+                if popup then
+                    isOpen = true
+                    vb.Visible, vd.Visible = false, false
+                end
+            end
+
+            click.MouseButton1Click:Connect( function( )
+                if popup then
+                    dismiss( )
+                    return
+                end
+
+                open( )
+
+                if popup then Library:OpenActive( close, z, nested ) end
+            end )
+
+            function Cfg.Set( value, silent )
+                if multi then
+                    selected = { }
+
+                    for _, name in value or { } do selected[name] = true end
+                else
+                    Cfg.Value = type( value ) == "number" and Cfg.Options[value] or value
+                end
+
+                commit( silent )
+            end
+
+            function Cfg.Get( ) return current( ) end
+
+            function Cfg.Refresh( list )
+                if popup then dismiss( ) end
+
+                Cfg.Options = list
+
+                if multi then
+                    local kept = { }
+
+                    for _, name in Cfg.Options do kept[name] = selected[name] end
+
+                    selected = kept
+                elseif Cfg.Value ~= nil and not table.find( Cfg.Options, Cfg.Value ) then
+                    Cfg.Value = nil
+                end
+
+                commit( )
+            end
+
+            function Cfg.SetVisible( on ) Items.Row.Visible = on end
+
+            Cfg.Set( properties.Default or ( not multi and Cfg.Options[1] ) or { }, true )
+            ConfigFlags[Cfg.Flag] = function( value ) Cfg.Set( value ) end
+
+            return setmetatable( Cfg, Library )
+        end
+
+        function Library:Combo( properties ) return Library.MakeCombo( self, properties, false ) end
+        function Library:MultiCombo( properties ) return Library.MakeCombo( self, properties, true ) end
+        function Library:Dropdown( properties ) return Library.MakeCombo( self, properties, properties.Multi == true ) end
+    --
+
+    -- Button / ButtonRow
+        function Library:MakeButton( parent, x, y, w, h, properties )
+            local state = { v = false; held = false }
+            local box, gradient = Library:Bevel( parent, x, y, w, h, true )
+
+            local text = Library:Create( "TextLabel", {
+                Parent = box; BackgroundTransparency = 1; BorderSizePixel = 0; Size = scale( 1, 1 );
+                FontFace = Library:Face( false ); TextSize = properties.Size or Library.TextSize;
+                Text = properties.Name or "Button";
+                TextXAlignment = Enum.TextXAlignment.Center; TextYAlignment = Enum.TextYAlignment.Center;
+                TextStrokeTransparency = 1; TextColor3 = rgb( 255, 255, 255 ); ClipsDescendants = true; ZIndex = 4;
+            } )
+
+            Library:Stroke( text )
+
+            local hv, ac = 0, 0
+
+            local function redraw( )
+                gradient.Color = rgbseq(
+                    Library:Shade( 2 + 0.37 * hv ):Lerp( Library:Shade( -0.28 ), ac ),
+                    Library:Shade( 0.32 * hv ):Lerp( Library:Shade( -0.4 ), ac )
+                )
+
+                text.TextColor3 = Library:Ink( 0 ):Lerp( Library:Ink( 1 ), hv ):Lerp( Library:Ink( -0.35 ), ac )
+            end
+
+            Library:Anim( box, 0, function( ) return ( state.v and not state.held ) and 1 or 0 end, function( v ) hv = v; redraw( ) end )
+            Library:Anim( box, 0, function( ) return state.held and 1 or 0 end, function( v ) ac = v; redraw( ) end )
+
+            local click = Library:Hit( parent, x, y, w, h )
+
+            state = Library:Hovering( click )
+
+            click.MouseButton1Click:Connect( function( )
+                Library:CloseActive( )
+
+                if properties.Callback then properties.Callback( ) end
+            end )
+
+            return box
+        end
+
+        ---@class ButtonProps
+        ---@field Name string Button text
+        ---@field Callback fun()?
+        function Library:Button( properties )
+            local Cfg = { Items = { } }
+
+            Cfg.Items.Row = Library:Row( self, 24 )
+            Library:MakeButton( Cfg.Items.Row, 0, 0, self.Width, 24, properties )
+
+            function Cfg.SetVisible( on ) Cfg.Items.Row.Visible = on end
+
+            return setmetatable( Cfg, Library )
+        end
+
+        function Library:ButtonRow( list )
+            local Cfg = { Items = { } }
+            local n, gap = #list, 3
+
+            Cfg.Items.Row = Library:Row( self, 24 )
+
+            local cell = floor( ( self.Width - gap * ( n - 1 ) ) / n )
+
+            for i, properties in list do
+                Library:MakeButton( Cfg.Items.Row, ( i - 1 ) * ( cell + gap ), 0, ( i == n ) and ( self.Width - ( cell + gap ) * ( n - 1 ) ) or cell, 24, properties )
+            end
+
+            function Cfg.SetVisible( on ) Cfg.Items.Row.Visible = on end
+
+            return setmetatable( Cfg, Library )
+        end
+    --
+
+    -- Textbox
+        ---@class TextboxProps
+        ---@field Name string Text above the box
+        ---@field Flag string? Key in Library.Flags (default: Name)
+        ---@field Default string? Initial text
+        ---@field Placeholder string?
+        ---@field Callback fun(text: string)?
+        function Library:Textbox( properties )
+            local Cfg = {
+                Name = properties.Name or "Textbox";
+                Flag = properties.Flag or properties.Name or "Textbox";
+                Value = properties.Default or "";
+                Callback = properties.Callback or function( ) end;
+                Items = { };
+            }
+
+            local Items = Cfg.Items; do
+                Items.Row = Library:Row( self, 41 )
+                Items.Name = Library:Text( Items.Row, 0, 7, Cfg.Name, nil, false, 14 )
+                Items.Box, Items.Root = Library:InputBox( Items.Row, 0, 19, self.Width, 20, properties.Placeholder or "", Cfg.Value )
+            end
+
+            Library:Anim( Items.Root, 0, function( ) return Items.Box:IsFocused( ) and 1 or 0 end, function( v )
+                Items.Name.TextColor3 = Library:Ink( -0.6 ):Lerp( Library:Ink( 1 ), v )
+            end )
+
+            Items.Box:GetPropertyChangedSignal( "Text" ):Connect( function( )
+                Cfg.Value = Items.Box.Text
+                Flags[Cfg.Flag] = Cfg.Value
+                Cfg.Callback( Cfg.Value )
+            end )
+
+            function Cfg.Set( text ) Items.Box.Text = text end
+            function Cfg.Get( ) return Cfg.Value end
+            function Cfg.SetVisible( on ) Items.Row.Visible = on end
+
+            Flags[Cfg.Flag] = Cfg.Value
+            ConfigFlags[Cfg.Flag] = Cfg.Set
+
+            return setmetatable( Cfg, Library )
+        end
+    --
+
+    -- ListBox
+        ---@class ListBoxProps
+        ---@field Name string
+        ---@field Flag string? Stores the selected index
+        ---@field Items string[]? Initial items
+        ---@field Height number? Default 140
+        ---@field Default number? Initial index
+        ---@field Callback fun(index: number, name: string)?
+        function Library:ListBox( properties )
+            local Cfg = {
+                Name = properties.Name or "ListBox";
+                Flag = properties.Flag or properties.Name or "ListBox";
+                Callback = properties.Callback or function( ) end;
+                Options = properties.Items or { };
+                Index = properties.Default or 1;
+                Items = { };
+            }
+
+            local Items = Cfg.Items
+            local height = properties.Height or 140
+
+            Items.Row = Library:Row( self, 18 + height )
+            Library:Text( Items.Row, 0, 7, Cfg.Name, "text_color", false, 14 )
+
+            local rebuild = Library:BuildList( Library:Scroll( Items.Row, 0, 18, self.Width, height ), Cfg, self.Width, properties )
+
+            function Cfg.SetItems( list, index )
+                Cfg.Options = list
+                Cfg.Index = index or clamp( Cfg.Index, 1, math.max( #list, 1 ) )
+                rebuild( )
+            end
+
+            function Cfg.Get( ) return Cfg.Index, Cfg.Options[Cfg.Index] end
+            function Cfg.SetVisible( on ) Items.Row.Visible = on end
+
+            rebuild( )
+            return setmetatable( Cfg, Library )
+        end
+    --
+
+    -- Config manager
+        ---@class ConfigProps
+        ---@field Height number? List height (default 110)
+
+        --- Full config UI for a section: list, name box, create / save / load / delete / refresh / autoload.
+        --- Needs ~300px of section height with the default list height.
+        function Library:Config( properties )
+            properties = properties or { }
+
+            local Cfg = { Items = { } }
+            local armed, armedAt = nil, 0
+            local status, autoLabel, nameBox, list
+
+            local function say( text ) status.Set( text ) end
+
+            local function selected( )
+                local _, name = list.Get( )
+
+                return name
+            end
+
+            local function refreshAuto( )
+                autoLabel.Set( "Autoload: " .. ( Library:GetAutoload( ) or "none" ) )
+            end
+
+            local function refresh( pick )
+                local names = Library:ListConfigs( )
+                local keep = pick or selected( )
+
+                list.SetItems( names, table.find( names, keep ) or 1 )
+                refreshAuto( )
+            end
+
+            list = Library.ListBox( self, {
+                Name = "Configs"; Flag = "__config_list"; Height = properties.Height or 110; Items = { };
+                Callback = function( _, name ) nameBox.Set( name ) end;
+            } )
+
+            nameBox = Library.Textbox( self, { Name = "Config name"; Flag = "__config_name"; Placeholder = "type a name" } )
+            ConfigFlags["__config_name"] = nil
+
+            Library.ButtonRow( self, {
+                { Name = "Create"; Callback = function( )
+                    local name = Library:CleanName( nameBox.Get( ) )
+
+                    if name == "" then say( "Type a name first" ) return end
+                    if Library:ConfigExists( name ) then say( "Already exists, use Save" ) return end
+
+                    local ok, message = Library:SaveConfig( name )
+
+                    say( message )
+                    if ok then refresh( name ) end
+                end };
+                { Name = "Save"; Callback = function( )
+                    local name = selected( ) or Library:CleanName( nameBox.Get( ) )
+
+                    if not name or name == "" then say( "Select a config" ) return end
+
+                    local _, message = Library:SaveConfig( name )
+
+                    say( message )
+                end };
+            } )
+
+            Library.ButtonRow( self, {
+                { Name = "Load"; Callback = function( )
+                    local _, message = Library:LoadConfigFile( selected( ) )
+
+                    say( message )
+                end };
+                { Name = "Delete"; Callback = function( )
+                    local name = selected( )
+
+                    if not name then say( "Select a config" ) return end
+
+                    if armed ~= name or os.clock( ) - armedAt > 3 then
+                        armed, armedAt = name, os.clock( )
+                        say( "Click again to delete" )
+                        return
+                    end
+
+                    armed = nil
+
+                    local ok, message = Library:DeleteConfig( name )
+
+                    say( message )
+                    if ok then refresh( ) end
+                end };
+            } )
+
+            Library.ButtonRow( self, {
+                { Name = "Refresh"; Callback = function( )
+                    refresh( )
+                    say( "List refreshed" )
+                end };
+                { Name = "Autoload"; Callback = function( )
+                    local name = selected( )
+
+                    if not name then say( "Select a config" ) return end
+
+                    if Library:GetAutoload( ) == name then
+                        Library:SetAutoload( nil )
+                        say( "Autoload removed" )
+                    else
+                        say( Library:SetAutoload( name ) and ( "Autoload: " .. name ) or "Autoload failed" )
+                    end
+
+                    refreshAuto( )
+                end };
+            } )
+
+            autoLabel = Library.Label( self, { Name = "" } )
+            status = Library.Label( self, { Name = Library:Supported( ) and "Ready" or "No file support" } )
+
+            refresh( )
+            return setmetatable( Cfg, Library )
+        end
+    --
+
+    -- PlayerList
+        ---@class PlayerListProps
+        ---@field Height number? List height (default 160)
+        ---@field OnAction fun(action: string, player: Player?)? Buttons: whitelist, priority, spectate, teleport
+        ---@field TextColor fun(name: string): Color3? Player name color (nil = default color)
+        function Library:PlayerList( properties )
+            local Cfg = {
+                Flag = properties.Flag or "PlayerList";
+                Callback = function( ) end;
+                Options = { };
+                Index = 1;
+                Items = { };
+            }
+
+            local Items = Cfg.Items
+            local W = self.Width
+            local lp = Players.LocalPlayer
+            local listH, infoH, btnH = properties.Height or 160, 52, 22
+            local infoY, textX = listH + 8, infoH + 8
+
+            Items.Row = Library:Row( self, listH + 8 + infoH + 6 + btnH * 2 + 6 + 4 )
+
+            local list = Library:Scroll( Items.Row, 0, 0, W, listH )
+
+            Items.Thumb = Library:Create( "Frame", {
+                Parent = Items.Row; BorderSizePixel = 0; Position = off( 0, infoY ); Size = off( infoH, infoH );
+                ClipsDescendants = true; BackgroundColor3 = themes.preset.raised;
+            } ); Library:Themify( Items.Thumb, "raised", "BackgroundColor3" )
+
+            Library:Ring( Items.Thumb )
+
+            Items.Image = Library:Create( "ImageLabel", {
+                Parent = Items.Thumb; BackgroundTransparency = 1; BorderSizePixel = 0;
+                Position = off( 2, 2 ); Size = off( infoH - 4, infoH - 4 ); ZIndex = 3;
+            } )
+
+            local cache = { }
+
+            local nameLbl = Library:Text( Items.Row, textX, infoY + 7, "-", "text_color", true, 14 )
+            local dispLbl = Library:Text( Items.Row, textX, infoY + 20, "-", "text_dim", false, 14 )
+            local hpLbl = Library:Text( Items.Row, W, infoY + 33, "", "text_color", true, 14 )
+
+            hpLbl.AnchorPoint = vec2( 1, 0 )
+
+            local hpW = W - textX
+            local hpTrack = Library:Bevel( Items.Row, textX, infoY + 42, hpW, 10 )
+
+            local hpFill = Library:Create( "Frame", {
+                Parent = hpTrack; BorderSizePixel = 0; BackgroundColor3 = rgb( 255, 255, 255 );
+                Position = off( 2, 2 ); Size = off( hpW - 4, 6 );
+            } )
+
+            local hpGradient = Library:Create( "UIGradient", { Parent = hpFill; Rotation = 90 } )
+
+            Library:Skin( function( ) hpGradient.Color = rgbseq( Library:Tint( 1 ), Library:Tint( -0.5 ) ) end )
+
+            local function selected( )
+                return Players:FindFirstChild( Cfg.Options[Cfg.Index] or "" )
+            end
+
+            local function portrait( )
+                local plr = selected( )
+
+                if not plr then return end
+
+                task.spawn( function( )
+                    if not cache[plr.UserId] then
+                        local ok, url = pcall( Players.GetUserThumbnailAsync, Players, plr.UserId, Enum.ThumbnailType.HeadShot, Enum.ThumbnailSize.Size100x100 )
+
+                        cache[plr.UserId] = ok and url or ""
+                    end
+
+                    if selected( ) == plr then Items.Image.Image = cache[plr.UserId] end
+                end )
+            end
+
+            local rebuild = Library:BuildList( list, Cfg, W, properties, portrait )
+
+            local function refresh( )
+                local keep = Cfg.Options[Cfg.Index]
+
+                Cfg.Options = { }
+
+                for _, p in Players:GetPlayers( ) do insert( Cfg.Options, p.Name ) end
+
+                table.sort( Cfg.Options, function( a, b ) return string.lower( a ) < string.lower( b ) end )
+
+                Cfg.Index = table.find( Cfg.Options, keep ) or table.find( Cfg.Options, lp and lp.Name ) or 1
+                rebuild( )
+                portrait( )
+            end
+
+            local names, gap = { "whitelist", "priority", "spectate", "teleport" }, 3
+            local btnY, bw = infoY + infoH + 6, floor( ( W - gap ) / 2 )
+
+            for i, name in names do
+                local col, line = ( i - 1 ) % 2, floor( ( i - 1 ) / 2 )
+
+                Library:MakeButton( Items.Row, col * ( bw + gap ), btnY + line * ( btnH + gap ), col == 1 and ( W - bw - gap ) or bw, btnH, {
+                    Name = name;
+                    Callback = function( )
+                        if properties.OnAction then properties.OnAction( name, selected( ) ) end
+
+                        Cfg.Repaint( )
+                    end;
+                } )
+            end
+
+            local last = 0
+
+            Library:Connection( RunService.Heartbeat, function( )
+                if os.clock( ) - last < 0.2 then return end
+
+                last = os.clock( )
+
+                local plr = selected( )
+
+                if not plr then return end
+
+                local hum = plr.Character and plr.Character:FindFirstChildOfClass( "Humanoid" )
+
+                local override = properties.TextColor and properties.TextColor( plr.Name )
+
+                nameLbl.Text = plr.Name
+                nameLbl.TextColor3 = override or themes.preset.text_color
+                dispLbl.Text = plr.DisplayName
+                hpLbl.Text = hum and string.format( "%d", floor( hum.Health ) ) or "-"
+                hpFill.Size = off( floor( ( hpW - 4 ) * ( hum and clamp( hum.Health / math.max( hum.MaxHealth, 1 ), 0, 1 ) or 0 ) ), 6 )
+            end )
+
+            Library:Connection( Players.PlayerAdded, function( ) refresh( ) end )
+            Library:Connection( Players.PlayerRemoving, function( ) task.defer( refresh ) end )
+
+            function Cfg.Get( ) return Cfg.Index, selected( ) end
+
+            function Cfg.Repaint( )
+                for _, fn in Cfg.Repaints do fn( ) end
+            end
+            function Cfg.SetVisible( on ) Items.Row.Visible = on end
+
+            refresh( )
+            return setmetatable( Cfg, Library )
+        end
+    --
+
+    -- EspPreview
+        ---@class EspPreviewProps
+        ---@field Height number? Default 260
+        function Library:EspPreview( properties )
+            local Cfg = { Items = { } }
+            local Items = Cfg.Items
+            local height = properties.Height or 260
+            local lp = Players.LocalPlayer
+            local half, rot, model, base, track = vec2( 2, 2.6 ), 0, nil, CFrame.new( ), nil
+
+            Items.Row = Library:Row( self, height )
+
+            Items.Frame = Library:Create( "Frame", {
+                Parent = Items.Row; BorderSizePixel = 0; Size = off( self.Width, height );
+                BackgroundColor3 = themes.preset.field;
+            } ); Library:Themify( Items.Frame, "field", "BackgroundColor3" )
+
+            Library:Ring( Items.Frame )
+
+            Items.Viewport = Library:Create( "ViewportFrame", {
+                Parent = Items.Frame; BackgroundTransparency = 1; BorderSizePixel = 0;
+                Size = dim2( 1, -4, 1, -4 ); Position = off( 2, 2 );
+                Ambient = rgb( 175, 175, 175 ); LightColor = rgb( 255, 255, 255 );
+                LightDirection = vec3( -1, -1, -1 ); ZIndex = 3;
+            } )
+
+            Items.Message = Library:Text( Items.Frame, 0, 0, "local player not found.", "text_dim", false, 16 )
+            Items.Message.AutomaticSize = Enum.AutomaticSize.None
+            Items.Message.Position = off( 10, 10 )
+            Items.Message.Size = dim2( 1, -20, 1, -20 )
+            Items.Message.TextWrapped = true
+            Items.Message.TextXAlignment = Enum.TextXAlignment.Center
+            Items.Message.Visible = false
+            Items.Message.ZIndex = 5
+
+            local world = Library:Create( "WorldModel", { Parent = Items.Viewport } )
+            local cam = Library:Create( "Camera", { FieldOfView = 34 } )
+
+            Items.Viewport.CurrentCamera = cam
+
+            local function updateCam( )
+                local aspect = math.max( Items.Viewport.AbsoluteSize.X / math.max( Items.Viewport.AbsoluteSize.Y, 1 ), 0.15 )
+                local tanY = math.tan( math.rad( 17 ) )
+                local dist = math.max( half.Y / tanY, half.X / ( tanY * aspect ) ) * 1.15
+
+                cam.CFrame = CFrame.lookAt( vec3( 0, half.Y, -dist ), vec3( 0, half.Y, 0 ) )
+            end
+
+            local function setModel( m )
+                if model then model:Destroy( ) end
+
+                model, track = m, nil
+                Items.Message.Visible = not m
+
+                if not m then return end
+
+                local idleId = Library:IdleId( m )
+                local hw, hh = Library:FitModel( m, world )
+
+                half = vec2( hw, hh )
+                base = m:GetPivot( )
+                updateCam( )
+                track = Library:PlayIdle( m, idleId )
+            end
+
+            Items.Viewport:GetPropertyChangedSignal( "AbsoluteSize" ):Connect( updateCam )
+            Library:LoadCharacter( setModel )
+
+            if lp then
+                Library:Connection( lp.CharacterAdded, function( ) Library:LoadCharacter( setModel ) end )
+            end
+
+            Library:Connection( RunService.RenderStepped, function( dt )
+                if not Items.Row.Visible or not model or not model.Parent then return end
+
+                if track and not track.IsPlaying then track:Play( ) end
+
+                rot = ( rot + dt * 1.35 ) % ( math.pi * 2 )
+                model:PivotTo( CFrame.Angles( 0, rot, 0 ) * base )
+            end )
+
+            function Cfg.SetVisible( on ) Items.Row.Visible = on end
+
+            return setmetatable( Cfg, Library )
+        end
+    --
+
+    -- EspPreviewWindow
+        ---@class EspPreviewWindowProps
+        ---@field Name string? Dock button text (default "esp")
+        ---@field Icon string? Dock icon rbxassetid (optional)
+        ---@field Title string? Default "ESP Preview"
+        ---@field Size Vector2? Default 240x340
+        ---@field Offset Vector2? Offset from the screen center (default 430, 30)
+        ---@field Open boolean? Default true
+
+        --- Standalone ESP preview, created in its own ScreenGui (follows the menu visibility).
+        function Library:EspPreviewWindow( properties )
+            properties = properties or { }
+
+            local Cfg = {
+                Name = properties.Name or "esp";
+                Icon = properties.Icon;
+                Title = properties.Title or "ESP Preview";
+                Size = properties.Size or vec2( 240, 340 );
+                Offset = properties.Offset or vec2( 430, 30 );
+                Shown = properties.Open ~= false;
+                Items = { };
+            }
+
+            local Items = Cfg.Items
+            local W, H = Cfg.Size.X, Cfg.Size.Y
+
+            Items.Gui = Library:Create( "ScreenGui", {
+                Parent = ( gethui and gethui( ) ) or CoreGui;
+                Name = HttpService:GenerateGUID( false );
+                ResetOnSpawn = false;
+                IgnoreGuiInset = true;
+                ZIndexBehavior = Enum.ZIndexBehavior.Sibling;
+                DisplayOrder = 99;
+            } )
+
+            insert( Library.Guis, Items.Gui )
+
+            local on = Cfg.Shown and Library.Menu
+
+            Items.Window = Library:Create( "CanvasGroup", {
+                Parent = Items.Gui; BorderSizePixel = 0; Active = true;
+                Position = Library:Center( W, H, Cfg.Offset.X, Cfg.Offset.Y );
+                Size = off( W, H );
+                GroupTransparency = on and 0 or 1;
+                Visible = on;
+                BackgroundColor3 = themes.preset.background;
+            } ); Library:Themify( Items.Window, "background", "BackgroundColor3" )
+
+            Library:Ring( Items.Window )
+            Library:HeaderLine( Items.Window, 1, 1, W - 1, 2 )
+
+            local title = Library:Text( Items.Window, 0, 15, Cfg.Title, nil, true, 16 )
+
+            title.AutomaticSize = Enum.AutomaticSize.None
+            title.Position = off( 0, 7 )
+            title.Size = off( W, 16 )
+            title.TextXAlignment = Enum.TextXAlignment.Center
+
+            Library:Skin( function( ) title.TextColor3 = Library:Tint( 0 ) end )
+            Library:DragFrame( Library:Hit( Items.Window, 0, 0, W, 26 ), Items.Window )
+
+            local holder = Library:Create( "Frame", {
+                Parent = Items.Window; BackgroundTransparency = 1; BorderSizePixel = 0;
+                Position = off( 10, 32 ); Size = off( W - 20, H - 42 );
+            } )
+
+            local host = setmetatable( { Items = { Elements = holder }; Width = W - 20 }, Library )
+
+            Cfg.Preview = host:EspPreview( { Height = H - 42 } )
+
+            function Cfg.Apply( )
+                Library:Fade( Items.Window, Cfg.Shown and Library.Menu, function( ) return Cfg.Shown and Library.Menu end )
+            end
+
+            function Cfg.SetVisible( value )
+                Cfg.Shown = value
+                Cfg.Apply( )
+            end
+
+            function Cfg.ToggleVisible( ) Cfg.SetVisible( not Cfg.Shown ) end
+
+            function Cfg.Build( ) end
+
+            -- Registered as a window so Init gives it a dock button
+            insert( Library.Windows, Cfg )
+            return setmetatable( Cfg, Library )
+        end
+    --
+
+    -- Window / Tab / Section
+        ---@class WindowProps
+        ---@field Name string Dock button text (or icon)
+        ---@field Icon string? Dock icon rbxassetid
+        ---@field Title string? Animated title at the top
+        ---@field Extra string? Text that "types" next to the title
+        ---@field Size Vector2? Default 544x620
+        ---@field Offset Vector2? Offset from the screen center
+        ---@field Open boolean? Default true
+        function Library:Window( properties )
+            local Cfg = {
+                Name = properties.Name or "window";
+                Icon = properties.Icon;
+                Title = properties.Title;
+                Extra = properties.Extra or "";
+                Size = properties.Size or vec2( 544, 620 );
+                Offset = properties.Offset or vec2( 0, 30 );
+                Shown = properties.Open ~= false;
+                Tabs = { };
+                Items = { };
+            }
+
+            local W, H = Cfg.Size.X, Cfg.Size.Y
+
+            Cfg.Top = Cfg.Title and 26 or 0
+
+            local Items = Cfg.Items; do
+                Items.Window = Library:Create( "CanvasGroup", {
+                    Parent = Library.Items; BorderSizePixel = 0; Active = true;
+                    Position = Library:Center( W, H, Cfg.Offset.X, Cfg.Offset.Y );
+                    Size = off( W, H );
+                    GroupTransparency = Cfg.Shown and 0 or 1;
+                    Visible = Cfg.Shown;
+                    BackgroundColor3 = themes.preset.background;
+                } ); Library:Themify( Items.Window, "background", "BackgroundColor3" )
+
+                Library:Ring( Items.Window )
+                Library:HeaderLine( Items.Window, 1, 1, W - 1, 2 )
+            end
+
+            if Cfg.Title then
+                local base, extra = Cfg.Title, Cfg.Extra
+                local full = base .. extra
+                local xs, chars = { }, { }
+
+                for i = 1, #full do
+                    xs[i] = 8 + ( i - 1 ) * 8
+
+                    local label = Library:Create( "TextLabel", {
+                        Parent = Items.Window; BackgroundTransparency = 1; BorderSizePixel = 0;
+                        Position = off( xs[i], 5 ); Size = off( 8, 16 );
+                        FontFace = Library:Face( true ); TextSize = Library.TextSize; Text = string.sub( full, i, i );
+                        TextXAlignment = Enum.TextXAlignment.Center; TextYAlignment = Enum.TextYAlignment.Center;
+                        TextStrokeTransparency = 1; TextColor3 = rgb( 255, 255, 255 ); Visible = i <= #base;
+                    } )
+
+                    Library:Stroke( label )
+                    Library:Skin( function( ) label.TextColor3 = i <= #base and Library:Tint( 0 ) or Library:Ink( 0 ) end )
+                    chars[i] = label
+                end
+
+                local t0 = os.clock( )
+
+                Library:Connection( RunService.Heartbeat, function( )
+                    local t = os.clock( ) - t0
+                    local ct, emax, n = t % 8, #extra, 0
+
+                    if ct >= 3 and ct < 3 + emax * 0.12 then
+                        n = floor( ( ct - 3 ) / 0.12 ) + 1
+                    elseif ct >= 3 + emax * 0.12 and ct < 6.2 then
+                        n = emax
+                    elseif ct >= 6.2 and ct < 6.2 + emax * 0.1 then
+                        n = emax - floor( ( ct - 6.2 ) / 0.1 )
+                    end
+
+                    n = clamp( n, 0, emax )
+
+                    for i = 1, #full do
+                        local bump = math.sin( t * 5.5 - ( i - 1 ) * 0.75 )
+
+                        chars[i].Position = off( xs[i], 5 + ( bump > 0 and -floor( bump * 2.5 ) or 0 ) )
+
+                        if i > #base then chars[i].Visible = ( i - #base ) <= n end
+                    end
+                end )
+            end
+
+            Library:DragFrame( Library:Hit( Items.Window, 0, 0, W, Cfg.Title and 26 or 18 ), Items.Window )
+
+            function Cfg.Apply( )
+                local on = Cfg.Shown and Library.Menu
+
+                if not on then Library:CloseActive( ) end
+
+                Library:Fade( Items.Window, on, function( ) return Cfg.Shown and Library.Menu end )
+            end
+
+            function Cfg.SetVisible( value )
+                Cfg.Shown = value
+                Cfg.Apply( )
+            end
+
+            function Cfg.ToggleVisible( ) Cfg.SetVisible( not Cfg.Shown ) end
+
+            function Cfg.Build( )
+                if #Cfg.Tabs == 0 then return end
+
+                local top = Cfg.Top
+                local PX, PY, PW, PH = 10, top + 24, W - 20, H - top - 34
+                local black = rgb( 0, 0, 0 )
+
+                Library:Rect( Items.Window, off( PX, PY + PH - 1 ), off( PW, 1 ), black )
+                Library:Rect( Items.Window, off( PX, PY ), off( 1, PH ), black )
+                Library:Rect( Items.Window, off( PX + PW - 1, PY ), off( 1, PH ), black )
+                Library:Rect( Items.Window, off( PX + 1, PY + PH - 2 ), off( PW - 2, 1 ), "inline" )
+                Library:Rect( Items.Window, off( PX + 1, PY + 1 ), off( 1, PH - 3 ), "inline" )
+                Library:Rect( Items.Window, off( PX + PW - 2, PY + 1 ), off( 1, PH - 3 ), "inline" )
+
+                local function piece( color ) return Library:Rect( Items.Window, off( 0, 0 ), off( 1, 1 ), color ) end
+
+                local l1, l2, r1, r2 = piece( black ), piece( "inline" ), piece( black ), piece( "inline" )
+                local tt, tl, tr = piece( black ), piece( black ), piece( black )
+                local gt, gl, gr = piece( "inline" ), piece( "inline" ), piece( "inline" )
+
+                local function put( frame, x, y, w, h )
+                    frame.Position = off( x, y )
+                    frame.Size = off( w, h )
+                end
+
+                local function place( left, right )
+                    put( l1, PX, PY, left - PX + 1, 1 )
+                    put( l2, PX + 1, PY + 1, left - PX, 1 )
+                    put( r1, right - 1, PY, PX + PW - right + 1, 1 )
+                    put( r2, right - 1, PY + 1, PX + PW - right, 1 )
+                    put( tt, left, top, right - left, 1 )
+                    put( tl, left, top, 1, PY - top + 1 )
+                    put( tr, right - 1, top, 1, PY - top + 1 )
+                    put( gt, left + 1, top + 1, right - left - 2, 1 )
+                    put( gl, left + 1, top + 1, 1, PY - top + 1 )
+                    put( gr, right - 2, top + 1, 1, PY - top + 1 )
+                end
+
+                local x = PX
+
+                for _, tab in Cfg.Tabs do
+                    tab.X = x
+                    tab.Label = Library:Text( Items.Window, 0, 0, tab.Name, nil, false, 16 )
+                    tab.Label.AutomaticSize = Enum.AutomaticSize.None
+                    tab.Label.Position = off( x, top + 4 )
+                    tab.Label.Size = off( tab.TabWidth, 16 )
+                    tab.Label.TextXAlignment = Enum.TextXAlignment.Center
+                    tab.Label.ZIndex = 5
+                    x += tab.TabWidth
+                end
+
+                local function paint( )
+                    for _, tab in Cfg.Tabs do
+                        local on = tab == Cfg.Current
+
+                        tab.Items.Page.Visible = on
+                        tab.Label.FontFace = Library:Face( on )
+                        tab.Label.TextColor3 = ( on or tab.Hover ) and Library:Ink( 1 ) or Library:Ink( 0 )
+                    end
+                end
+
+                Library:Skin( paint )
+
+                for _, tab in Cfg.Tabs do
+                    local click = Library:Hit( Items.Window, tab.X, top, tab.TabWidth, 24 )
+
+                    click.MouseEnter:Connect( function( ) tab.Hover = true; paint( ) end )
+                    click.MouseLeave:Connect( function( ) tab.Hover = false; paint( ) end )
+
+                    click.MouseButton1Click:Connect( function( )
+                        Library:CloseActive( )
+                        Cfg.Current = tab
+                        place( tab.X, tab.X + tab.TabWidth )
+                        paint( )
+                    end )
+                end
+
+                Cfg.Current = Cfg.Tabs[1]
+                place( Cfg.Current.X, Cfg.Current.X + Cfg.Current.TabWidth )
+                paint( )
+            end
+
+            insert( Library.Windows, Cfg )
+            return setmetatable( Cfg, Library )
+        end
+
+        function Library:NewPage( window, tabbed )
+            local W, H, top = window.Size.X, window.Size.Y, window.Top
+            local colGap = 8
+            local px, py, pw, ph = 8, top + 8, W - 16, H - top - 16
+
+            if tabbed then px, py, pw, ph = 18, top + 32, W - 36, H - top - 50 end
+
+            local col1 = floor( ( pw - colGap ) / 2 )
+
+            return {
+                Owner = window;
+                PageWidth = pw;
+                PageHeight = ph;
+                ColGap = colGap;
+                Cols = { { x = 0; w = col1; y = 0 }, { x = col1 + colGap; w = pw - colGap - col1; y = 0 } };
+                Items = {
+                    Page = Library:Create( "Frame", {
+                        Parent = window.Items.Window; BackgroundTransparency = 1; BorderSizePixel = 0;
+                        Position = off( px, py ); Size = off( pw, ph ); Visible = not tabbed;
+                    } );
+                };
+            }
+        end
+
+        ---@class TabProps
+        ---@field Name string
+        function Library:Tab( properties )
+            local Cfg = Library:NewPage( self, true )
+
+            Cfg.Name = properties.Name or "tab"
+            Cfg.TabWidth = floor( Library:Measure( Cfg.Name, true ) + 24 )
+
+            insert( self.Tabs, Cfg )
+            return setmetatable( Cfg, Library )
+        end
+
+        ---@class SectionProps
+        ---@field Name string Section title
+        ---@field Side "Left"|"Right"|"Full"? Column (default Left)
+        ---@field Height number? Height (default: whatever is left in the column)
+        function Library:Section( properties )
+            local Page = self
+
+            if self.Tabs then
+                self.Flat = self.Flat or Library:NewPage( self, false )
+                Page = self.Flat
+            end
+
+            local Cfg = {
+                Name = properties.Name or "section";
+                Side = properties.Side or "Left";
+                Keep = false;
+                Items = { };
+            }
+
+            local full = Cfg.Side == "Full"
+            local col = full and { x = 0; w = Page.PageWidth; y = math.max( Page.Cols[1].y, Page.Cols[2].y ) } or Page.Cols[Cfg.Side == "Right" and 2 or 1]
+
+            local sw = col.w
+            local sh = properties.Height or math.max( Page.PageHeight - col.y, 40 )
+
+            local rootY = col.y
+
+            if full then
+                Page.Cols[1].y, Page.Cols[2].y = col.y + sh + Page.ColGap, col.y + sh + Page.ColGap
+            else
+                col.y += sh + Page.ColGap
+            end
+
+            local Items = Cfg.Items; do
+                Items.Root = Library:Create( "Frame", {
+                    Parent = Page.Items.Page; BackgroundTransparency = 1; BorderSizePixel = 0;
+                    Position = off( col.x, rootY ); Size = off( sw, sh );
+                } )
+
+                local black = rgb( 0, 0, 0 )
+
+                Library:Rect( Items.Root, off( 0, sh - 1 ), off( sw, 1 ), black )
+                Library:Rect( Items.Root, off( 0, 8 ), off( 1, sh - 8 ), black )
+                Library:Rect( Items.Root, off( sw - 1, 8 ), off( 1, sh - 8 ), black )
+                Library:Rect( Items.Root, off( 1, sh - 2 ), off( sw - 2, 1 ), "inline" )
+                Library:Rect( Items.Root, off( 1, 10 ), off( 1, sh - 12 ), "inline" )
+                Library:Rect( Items.Root, off( sw - 2, 10 ), off( 1, sh - 12 ), "inline" )
+
+                local textX = 14
+                local pad = 5
+                local titleW = math.max( Library:Measure( Cfg.Name, true ), 4 )
+
+                Library:HeaderLine( Items.Root, 1, 8, sw - 1, 2, textX - pad, textX + titleW + pad )
+                Library:Text( Items.Root, textX, 8, Cfg.Name, "text_color", true, 16 )
+
+                Items.Elements = Library:Create( "Frame", {
+                    Parent = Items.Root; BackgroundTransparency = 1; BorderSizePixel = 0;
+                    Position = off( 12, 22 ); Size = off( sw - 24, math.max( sh - 32, 0 ) );
+                    ClipsDescendants = true;
+                } )
+
+                Library:Create( "UIListLayout", { Parent = Items.Elements; Padding = dim( 0, 5 ); SortOrder = Enum.SortOrder.LayoutOrder } )
+            end
+
+            Cfg.Width = sw - 24
+
+            return setmetatable( Cfg, Library )
+        end
+    --
+
+    -- Loader
+        ---@class LoaderStep
+        ---@field Name string Text shown while the step runs
+        ---@field Run fun()? Executed in order (can yield with task.wait)
+
+        ---@class LoaderProps
+        ---@field Title string? Animated title (default "loading")
+        ---@field Status string? Initial status text
+        ---@field Assets boolean? Check and download the required fonts (default true)
+        ---@field Steps LoaderStep[]? Extra steps that run after the assets
+        ---@field Size Vector2? Default 320x100
+        ---@field Callback fun()? Called after the loader fades out
+        function Library:Loader( properties )
+            local Cfg = {
+                Title = properties.Title or "loading";
+                Status = properties.Status or "Starting";
+                Assets = properties.Assets ~= false;
+                Steps = properties.Steps or { };
+                Size = properties.Size or vec2( 320, 100 );
+                Callback = properties.Callback or function( ) end;
+                Progress = 0;
+                Closed = false;
+                Items = { };
+            }
+
+            -- First thing: look in the assets folder and apply every font that is already there,
+            -- so the loader is born with the right font (no ugly default flash)
+            if Cfg.Assets then
+                pcall( Library.PrepareAssets, Library )
+            end
+
+            local Items = Cfg.Items
+            local width = Cfg.Size.X
+            local height = Cfg.Size.Y
+            local trackX = 16
+            local trackY = 46
+            local trackWidth = width - 32
+            local trackHeight = 16
+            local innerWidth = trackWidth - 4
+            local titleX = floor( ( width - #Cfg.Title * 8 ) / 2 )
+            local center = Library:Center( width, height, 0, 0 )
+            local letters = { }
+            local letterX = { }
+            local displayed = 0
+            local startTime = os.clock( )
+            local lastText = ""
+            local heartbeat
+
+            Library:Temporary( function( )
+                Items.Root = Library:Create( "CanvasGroup", {
+                    Parent = Library.Items; BackgroundTransparency = 1; BorderSizePixel = 0;
+                    Size = scale( 1, 1 ); ZIndex = 50; GroupTransparency = 1;
+                } )
+
+                Items.Window = Library:Create( "Frame", {
+                    Parent = Items.Root; BorderSizePixel = 0; ZIndex = 2;
+                    Position = off( center.X.Offset, center.Y.Offset + 10 ); Size = off( width, height );
+                    BackgroundColor3 = themes.preset.background;
+                } )
+
+                Library:Ring( Items.Window )
+                Library:HeaderLine( Items.Window, 1, 1, width - 1, 2 )
+
+                for index = 1, #Cfg.Title do
+                    letterX[index] = titleX + ( index - 1 ) * 8
+
+                    local label = Library:Create( "TextLabel", {
+                        Parent = Items.Window; BackgroundTransparency = 1; BorderSizePixel = 0;
+                        Position = off( letterX[index], 12 ); Size = off( 8, 16 );
+                        FontFace = Library:Face( true ); TextSize = Library.TextSize; Text = string.sub( Cfg.Title, index, index );
+                        TextXAlignment = Enum.TextXAlignment.Center; TextYAlignment = Enum.TextYAlignment.Center;
+                        TextStrokeTransparency = 1; TextColor3 = Library:Tint( 0 );
+                    } )
+
+                    Library:Stroke( label )
+                    letters[index] = label
+                end
+
+                Items.Track = Library:Bevel( Items.Window, trackX, trackY, trackWidth, trackHeight )
+
+                Items.Fill = Library:Create( "Frame", {
+                    Parent = Items.Track; BorderSizePixel = 0; BackgroundColor3 = rgb( 255, 255, 255 );
+                    Position = off( 2, 2 ); Size = off( 0, trackHeight - 4 ); ClipsDescendants = true;
+                } )
+
+                local fillGradient = Library:Create( "UIGradient", { Parent = Items.Fill; Rotation = 90 } )
+
+                fillGradient.Color = rgbseq( Library:Tint( 0 ), Library:Tint( -1 ) )
+
+                Items.Shine = Library:Create( "Frame", {
+                    Parent = Items.Fill; BorderSizePixel = 0; BackgroundColor3 = rgb( 255, 255, 255 );
+                    Size = off( 40, trackHeight - 4 );
+                } )
+
+                Library:Create( "UIGradient", {
+                    Parent = Items.Shine;
+                    Transparency = NumberSequence.new( {
+                        NumberSequenceKeypoint.new( 0, 1 );
+                        NumberSequenceKeypoint.new( 0.5, 0.7 );
+                        NumberSequenceKeypoint.new( 1, 1 );
+                    } );
+                } )
+
+                Items.Status = Library:Text( Items.Window, trackX, 78, Cfg.Status, "text_dim", false, 14 )
+                Items.Percent = Library:Text( Items.Window, width - trackX, 78, "0%", "text_color", true, 14 )
+                Items.Percent.AnchorPoint = vec2( 1, 0 )
+            end )
+
+            Library:Anim( Items.Track, 0, function( ) return Cfg.Progress end, function( value )
+                displayed = value
+
+                Items.Fill.Size = off( floor( innerWidth * value + 0.5 ), trackHeight - 4 )
+                Items.Percent.Text = string.format( "%d%%", floor( value * 100 ) )
+            end )
+
+            heartbeat = RunService.Heartbeat:Connect( function( )
+                if Library.Unloaded then
+                    heartbeat:Disconnect( )
+                    return
+                end
+
+                local elapsed = os.clock( ) - startTime
+
+                for index = 1, #letters do
+                    local bump = math.sin( elapsed * 5.5 - ( index - 1 ) * 0.75 )
+
+                    letters[index].Position = off( letterX[index], 12 + ( bump > 0 and -floor( bump * 2.5 ) or 0 ) )
+                end
+
+                local text = Cfg.Status .. string.rep( ".", floor( elapsed * 2.5 ) % 4 )
+
+                if text ~= lastText then
+                    lastText = text
+                    Items.Status.Text = text
+                end
+
+                Items.Shine.Position = off( floor( ( ( elapsed * 0.8 ) % 1.5 ) * ( Items.Fill.AbsoluteSize.X + 40 ) ) - 40, 0 )
+            end )
+
+            TweenService:Create( Items.Root, TweenInfo.new( 0.3, Enum.EasingStyle.Quad, Enum.EasingDirection.Out ), { GroupTransparency = 0 } ):Play( )
+            TweenService:Create( Items.Window, TweenInfo.new( 0.45, Enum.EasingStyle.Quint, Enum.EasingDirection.Out ), { Position = off( center.X.Offset, center.Y.Offset ) } ):Play( )
+
+            function Cfg.SetStatus( text ) Cfg.Status = text end
+            function Cfg.SetProgress( value ) Cfg.Progress = clamp( value, 0, 1 ) end
+
+            function Cfg.Refit( )
+                for _, label in letters do label.FontFace = Library:Face( true ) end
+
+                Items.Status.FontFace = Library:Face( false )
+                Items.Percent.FontFace = Library:Face( true )
+            end
+
+            function Cfg.Close( )
+                if Cfg.Closed then return end
+
+                Cfg.Closed = true
+                heartbeat:Disconnect( )
+
+                local fade = TweenService:Create( Items.Root, TweenInfo.new( 0.3, Enum.EasingStyle.Quad, Enum.EasingDirection.In ), { GroupTransparency = 1 } )
+
+                TweenService:Create( Items.Window, TweenInfo.new( 0.3, Enum.EasingStyle.Quad, Enum.EasingDirection.In ), { Position = off( center.X.Offset, center.Y.Offset - 8 ) } ):Play( )
+
+                fade.Completed:Connect( function( )
+                    Items.Root:Destroy( )
+                    Cfg.Callback( )
+                end )
+
+                fade:Play( )
+            end
+
+            function Cfg.Finish( )
+                Cfg.SetStatus( "Done" )
+                Cfg.SetProgress( 1 )
+
+                task.spawn( function( )
+                    local deadline = os.clock( ) + 2
+
+                    while displayed < 0.995 and os.clock( ) < deadline do task.wait( ) end
+
+                    task.wait( 0.35 )
+                    Cfg.Close( )
+                end )
+            end
+
+            task.spawn( function( )
+                task.wait( 0.4 )
+
+                local share = #Cfg.Steps > 0 and 0.5 or 1
+
+                if Cfg.Assets then
+                    -- Each font is applied to the loader the moment it is on disk
+                    Library:LoadAssets( function( status, fraction )
+                        Cfg.SetStatus( status )
+                        Cfg.SetProgress( fraction * share )
+                    end, Cfg.Refit )
+
+                    Cfg.Refit( )
+                end
+
+                for index, step in Cfg.Steps do
+                    Cfg.SetStatus( step.Name )
+
+                    if step.Run then
+                        local success, message = pcall( step.Run )
+
+                        if not success then warn( message ) end
+                    end
+
+                    Cfg.SetProgress( share + ( 1 - share ) * index / #Cfg.Steps )
+                    task.wait( 0.2 )
+                end
+
+                Cfg.Finish( )
+            end )
+
+            return setmetatable( Cfg, Library )
+        end
+    --
+
+    -- Init
+        function Library:Init( )
+            local btnH, gap, pad = 30, 6, 9
+            local total = gap * ( #Library.Windows - 1 )
+
+            for _, window in Library.Windows do
+                window.Build( )
+                window.ButtonWidth = window.Icon and 32 or floor( Library:Measure( window.Name, true ) + 20 )
+                total += window.ButtonWidth
+            end
+
+            local BW, BH = total + pad * 2, btnH + pad * 2
+
+            Library.Dock = Library:Create( "CanvasGroup", {
+                Parent = Library.Items; BorderSizePixel = 0; Active = true;
+                Position = off( Library:Center( BW, BH, 0, 0 ).X.Offset, 14 ); Size = off( BW, BH );
+                BackgroundColor3 = themes.preset.background;
+            } ); Library:Themify( Library.Dock, "background", "BackgroundColor3" )
+
+            Library:Ring( Library.Dock )
+            Library:HeaderLine( Library.Dock, 1, 1, BW - 1, 2 )
+            Library:DragFrame( Library:Hit( Library.Dock, 0, 0, BW, BH ), Library.Dock )
+
+            local x = pad
+
+            for _, window in Library.Windows do
+                local box, gradient = Library:Bevel( Library.Dock, x, pad, window.ButtonWidth, btnH, true )
+                local mark, property
+
+                if window.Icon then
+                    property = "ImageColor3"
+                    mark = Library:Create( "ImageLabel", {
+                        Parent = Library.Dock; BackgroundTransparency = 1; BorderSizePixel = 0;
+                        Image = window.Icon; ScaleType = Enum.ScaleType.Fit;
+                        Position = off( x + floor( ( window.ButtonWidth - 18 ) / 2 ), pad + floor( ( btnH - 18 ) / 2 ) );
+                        Size = off( 18, 18 ); ZIndex = 5;
+                    } )
+                else
+                    property = "TextColor3"
+                    mark = Library:Text( Library.Dock, 0, 0, window.Name, nil, false, 16 )
+                    mark.AutomaticSize = Enum.AutomaticSize.None
+                    mark.Position = off( x, pad + floor( ( btnH - 16 ) / 2 ) )
+                    mark.Size = off( window.ButtonWidth, 16 )
+                    mark.TextXAlignment = Enum.TextXAlignment.Center
+                    mark.ZIndex = 5
+                end
+
+                Library:Anim( box, 0, function( ) return ( window.Shown or window.Hover ) and 1 or 0 end, function( v )
+                    gradient.Color = rgbseq( Library:Shade( 2 + 0.37 * v ), Library:Shade( 0.32 * v ) )
+                    mark[property] = Library:Ink( 0 ):Lerp( Library:Tint( 0 ), v )
+                end )
+
+                local click = Library:Hit( Library.Dock, x, pad, window.ButtonWidth, btnH )
+
+                click.MouseEnter:Connect( function( ) window.Hover = true end )
+                click.MouseLeave:Connect( function( ) window.Hover = false end )
+                click.MouseButton1Click:Connect( function( ) window.ToggleVisible( ) end )
+
+                x += window.ButtonWidth + gap
+            end
+
+            -- Every element exists now, so the autoload config can be applied
+            task.defer( function( ) Library:LoadAutoload( ) end )
+        end
+    --
+--
+
+return Library
